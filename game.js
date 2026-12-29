@@ -80,6 +80,11 @@
   const vicWater = document.getElementById("vic-water");
   const btnVicContinue = document.getElementById("btn-vic-continue");
   const btnVicMenu = document.getElementById("btn-vic-menu");
+  const failureOverlay = document.getElementById("failure-overlay");
+  const failureTitle = document.getElementById("failure-title");
+  const failReason = document.getElementById("fail-reason");
+  const btnFailRestart = document.getElementById("btn-fail-restart");
+  const btnFailMenu = document.getElementById("btn-fail-menu");
   const metalBtns = Array.from(document.querySelectorAll(".metal-btn"));
   const btnMute = document.getElementById("btn-mute");
   const btnPause = document.getElementById("btn-pause");
@@ -183,6 +188,51 @@
   let chDone2 = false;
   let chDone3 = false;
   let levelCompleted = false;
+  let levelFailed = false;
+  let overheatTimer = 0;
+  let stallTimer = 0;
+  let floodedControlAttempts = 0;
+
+  function triggerFailure(titleHtml, reasonText) {
+    if (levelFailed || levelCompleted) return;
+    levelFailed = true;
+    paused = true;
+    if (failureTitle) failureTitle.innerHTML = titleHtml;
+    if (failReason) failReason.textContent = reasonText;
+    if (failureOverlay) failureOverlay.classList.remove("hidden");
+  }
+
+  function checkFailureConditions(dt) {
+    if (levelFailed || levelCompleted || menuOpen || paused) return;
+
+    // 1. Overheating: sustained >= 112°C for 4.5s
+    if (heatTemp >= 112) {
+      overheatTimer += dt;
+      if (overheatTimer >= 4.5) {
+        triggerFailure(
+          "Thermal <span>Overheat!</span>",
+          "The metallic strips stayed above 112°C for too long and warped from thermal overload."
+        );
+        return;
+      }
+    } else {
+      overheatTimer = Math.max(0, overheatTimer - dt * 2);
+    }
+
+    // 2. Prolonged Stalling: crank stalled continuously for 6.0s
+    if (crankStalled) {
+      stallTimer += dt;
+      if (stallTimer >= 6.0) {
+        triggerFailure(
+          "Crank <span>Stalled!</span>",
+          "Prolonged calm stalled the flywheel crank for too long. Use a Gust or bend the strips to keep it spinning!"
+        );
+        return;
+      }
+    } else {
+      stallTimer = Math.max(0, stallTimer - dt * 2);
+    }
+  }
 
   function checkLevelCompletion() {
     if (levelCompleted || menuOpen || paused) return;
@@ -1388,6 +1438,7 @@
     updateTutorial();
     updateChallenge();
     checkLevelCompletion();
+    checkFailureConditions(dt);
     updateUI();
   }
 
@@ -3572,7 +3623,12 @@
     tideSurfaceY = STAGE_H + 30;
     leversSubmerged = false;
     levelCompleted = false;
+    levelFailed = false;
+    overheatTimer = 0;
+    stallTimer = 0;
+    floodedControlAttempts = 0;
     if (victoryOverlay) victoryOverlay.classList.add("hidden");
+    if (failureOverlay) failureOverlay.classList.add("hidden");
     btnDir.textContent = `Mode: ${WIND_MODES[windMode]}`;
   }
 
@@ -3593,7 +3649,12 @@
     chDone2 = false;
     chDone3 = false;
     levelCompleted = false;
+    levelFailed = false;
+    overheatTimer = 0;
+    stallTimer = 0;
+    floodedControlAttempts = 0;
     if (victoryOverlay) victoryOverlay.classList.add("hidden");
+    if (failureOverlay) failureOverlay.classList.add("hidden");
     if (challengeCard) challengeCard.classList.toggle("hidden", !challengeActive);
     if (tutorialActive || challengeActive) {
       resetSystem();
@@ -3642,6 +3703,20 @@
   if (btnVicMenu) {
     btnVicMenu.addEventListener("click", () => {
       if (victoryOverlay) victoryOverlay.classList.add("hidden");
+      openMenu();
+    });
+  }
+  if (btnFailRestart) {
+    btnFailRestart.addEventListener("click", () => {
+      paused = false;
+      resetSystem();
+    });
+  }
+  if (btnFailMenu) {
+    btnFailMenu.addEventListener("click", () => {
+      if (failureOverlay) failureOverlay.classList.add("hidden");
+      paused = false;
+      resetSystem();
       openMenu();
     });
   }
@@ -3776,6 +3851,16 @@
     if (menuOpen) return;
     const pt = screenToStage(e.clientX, e.clientY);
     const lv = findLeverAt(pt.x, pt.y);
+    if (lv && leversSubmerged) {
+      floodedControlAttempts += 1;
+      if (floodedControlAttempts >= 2) {
+        triggerFailure(
+          "Controls <span>Flooded!</span>",
+          "The lower control levers were submerged by the rising tide and became inaccessible."
+        );
+      }
+      return;
+    }
     if (lv && !leversSubmerged) {
       activeLever = lv.id;
       pointerMovedDuringDrag = true;
