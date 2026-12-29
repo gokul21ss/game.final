@@ -180,6 +180,34 @@
         </div>
       </div>
 
+      <!-- Circuit Latches Status -->
+      <div class="latch-box" aria-label="Thermostat circuit latches">
+        <div class="latch-head">
+          <span>CIRCUIT LATCHES</span>
+          <button id="btn-reset-latches" class="mini-reset-btn" type="button" title="Reset circuit latches (U)">Reset (U)</button>
+        </div>
+        <div class="latch-list">
+          <div id="latch-row-l1" class="latch-row cool">
+            <span class="latch-dot"></span>
+            <span class="latch-name">L1 Cool</span>
+            <span class="latch-req">&le;15&deg;C &amp; &ge;4&deg;</span>
+            <strong id="latch-state-l1">OPEN</strong>
+          </div>
+          <div id="latch-row-l2" class="latch-row warm">
+            <span class="latch-dot"></span>
+            <span class="latch-name">L2 Pump</span>
+            <span class="latch-req">&ge;60&deg;C &amp; &ge;14&deg;</span>
+            <strong id="latch-state-l2">OPEN</strong>
+          </div>
+          <div id="latch-row-l3" class="latch-row hot">
+            <span class="latch-dot"></span>
+            <span class="latch-name">L3 Valve</span>
+            <span class="latch-req">&ge;95&deg;C &amp; &ge;30&deg;</span>
+            <strong id="latch-state-l3">OPEN</strong>
+          </div>
+        </div>
+      </div>
+
       <p id="bm-explain" class="bm-explain">
         Brass expands faster than Steel when heated, pushing the strip to curve toward the Steel side.
       </p>

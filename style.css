@@ -554,6 +554,115 @@ body {
 .strength-tier.high { background: #ffe1dc; color: #b5342c; }
 .strength-tier.peak { background: #efe3ff; color: #65309c; }
 
+.latch-box {
+  margin-top: 8px;
+  padding: 7px 9px;
+  border-radius: 10px;
+  background: #f4f7fa;
+  border: 1px solid rgba(23, 48, 66, 0.1);
+}
+
+.latch-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  font-size: 9px;
+  font-weight: 900;
+  letter-spacing: 0.08em;
+  color: var(--ink-soft);
+  margin-bottom: 5px;
+}
+
+.mini-reset-btn {
+  padding: 1px 6px;
+  border-radius: 6px;
+  border: 1px solid rgba(23, 48, 66, 0.18);
+  background: #ffffff;
+  color: var(--ink-soft);
+  font-family: var(--font-mono);
+  font-size: 8.5px;
+  font-weight: 800;
+  cursor: pointer;
+}
+
+.mini-reset-btn:hover {
+  border-color: var(--sky);
+  color: var(--ink);
+}
+
+.latch-list {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.latch-row {
+  display: grid;
+  grid-template-columns: 10px 50px 1fr auto;
+  align-items: center;
+  gap: 5px;
+  padding: 3px 6px;
+  border-radius: 7px;
+  background: #ffffff;
+  border: 1px solid rgba(23, 48, 66, 0.08);
+  font-size: 9.5px;
+  transition: background 0.15s ease, border-color 0.15s ease;
+}
+
+.latch-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: #b8c7d4;
+}
+
+.latch-name {
+  font-weight: 800;
+  color: var(--ink);
+}
+
+.latch-req {
+  font-family: var(--font-mono);
+  font-size: 8.5px;
+  color: var(--ink-soft);
+}
+
+.latch-row strong {
+  font-family: var(--font-mono);
+  font-size: 8.5px;
+  color: #6b8191;
+}
+
+.latch-row.active.cool {
+  background: #e2f4ff;
+  border-color: #1e9be6;
+}
+.latch-row.active.cool .latch-dot {
+  background: #1e9be6;
+  box-shadow: 0 0 8px #1e9be6;
+}
+.latch-row.active.cool strong { color: #0b6ca8; }
+
+.latch-row.active.warm {
+  background: #fff3d6;
+  border-color: #e58e26;
+}
+.latch-row.active.warm .latch-dot {
+  background: #e58e26;
+  box-shadow: 0 0 8px #e58e26;
+}
+.latch-row.active.warm strong { color: #a45d0d; }
+
+.latch-row.active.hot {
+  background: #ffe4df;
+  border-color: #e75c54;
+}
+.latch-row.active.hot .latch-dot {
+  background: #e75c54;
+  box-shadow: 0 0 8px #e75c54;
+}
+.latch-row.active.hot strong { color: #b5342c; }
+
 @media (max-width: 1100px) {
   .bimetal-panel {
     width: 286px;

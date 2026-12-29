@@ -59,6 +59,7 @@
   const bmStrengthFill = document.getElementById("bm-strength-fill");
   const bmDeflectVal = document.getElementById("bm-deflect-val");
   const bmStrengthTier = document.getElementById("bm-strength-tier");
+  const btnResetLatches = document.getElementById("btn-reset-latches");
   const metalBtns = Array.from(document.querySelectorAll(".metal-btn"));
   const btnMute = document.getElementById("btn-mute");
   const btnPause = document.getElementById("btn-pause");
@@ -404,6 +405,85 @@
 
   // Thermal rising shimmer particles emitted when heat > 40°C
   const heatWaves = [];
+
+  // Bimetallic thermostat circuit latches (activate & STAY latched once Temp + Bend thresholds are met!)
+  const LATCHES = [
+    {
+      id: "l1",
+      label: "L1 COOL",
+      color: "#1e9be6",
+      x: 318,
+      y: 462,
+      wireEnd: { x: TOWER_X + 18, y: 386 },
+      check: (T, absDeg) => T <= 15 && absDeg >= 4,
+      latched: false,
+      flash: 0,
+      rowEl: document.getElementById("latch-row-l1"),
+      stateEl: document.getElementById("latch-state-l1"),
+      reqText: "≤15° & ≥4°",
+    },
+    {
+      id: "l2",
+      label: "L2 PUMP",
+      color: "#e58e26",
+      x: 318,
+      y: 502,
+      wireEnd: { x: 430, y: 412 },
+      check: (T, absDeg) => T >= 60 && absDeg >= 14,
+      latched: false,
+      flash: 0,
+      rowEl: document.getElementById("latch-row-l2"),
+      stateEl: document.getElementById("latch-state-l2"),
+      reqText: "≥60° & ≥14°",
+    },
+    {
+      id: "l3",
+      label: "L3 VALVE",
+      color: "#e75c54",
+      x: 318,
+      y: 542,
+      wireEnd: { x: UPPER_TANK.x, y: UPPER_TANK.y + 114 },
+      check: (T, absDeg) => T >= 95 && absDeg >= 30,
+      latched: false,
+      flash: 0,
+      rowEl: document.getElementById("latch-row-l3"),
+      stateEl: document.getElementById("latch-state-l3"),
+      reqText: "≥95° & ≥30°",
+    },
+  ];
+  const latchSparks = [];
+
+  function syncLatchUI() {
+    for (const l of LATCHES) {
+      if (l.rowEl) l.rowEl.classList.toggle("active", l.latched);
+      if (l.stateEl) l.stateEl.textContent = l.latched ? "LATCHED" : "OPEN";
+    }
+  }
+
+  function resetLatches() {
+    for (const l of LATCHES) {
+      l.latched = false;
+      l.flash = 0;
+    }
+    syncLatchUI();
+  }
+
+  function spawnLatchSparks(x, y, color) {
+    for (let i = 0; i < 12; i++) {
+      const a = Math.random() * Math.PI * 2;
+      const spd = rand(45, 130);
+      latchSparks.push({
+        x,
+        y,
+        vx: Math.cos(a) * spd,
+        vy: Math.sin(a) * spd,
+        color,
+        r: rand(2, 3.8),
+        life: 0.48,
+        maxLife: 0.48,
+      });
+    }
+  }
 
   // Hit zones for interactive education
   const PARTS = [
@@ -874,10 +954,42 @@
     powerStripsW = powerWindW * (0.56 + heatNorm * 0.1) + Math.abs(manualBend) * 18;
     powerGearsW = powerStripsW * 0.84;
 
+    // Evaluate bimetallic circuit latches (BOTH temperature & bend thresholds must be met!)
+    const bmNow = computeBimetalPhysics();
+    const absDeg = Math.abs(bmNow.bendDeg);
+    let pumpBoostLatch = 1;
+    for (const l of LATCHES) {
+      if (l.flash > 0) l.flash = Math.max(0, l.flash - dt * 2.5);
+      if (!l.latched && l.check(heatTemp, absDeg)) {
+        l.latched = true;
+        l.flash = 1.0;
+        spawnLatchSparks(l.x, l.y, l.color);
+        audio.chime(1.15);
+        // L3 safety breaker automatically snaps the spillway valve wide open!
+        if (l.id === "l3") {
+          valveAmount = 1.0;
+          valveOpen = true;
+          syncToggleBtn(btnValve, true, "Spillway: 100%");
+        }
+        syncLatchUI();
+      }
+      if (l.id === "l2" && l.latched) pumpBoostLatch = 1.25;
+    }
+
+    for (let i = latchSparks.length - 1; i >= 0; i--) {
+      const sp = latchSparks[i];
+      sp.life -= dt;
+      sp.x += sp.vx * dt;
+      sp.y += sp.vy * dt;
+      sp.vx *= 0.92;
+      sp.vy *= 0.92;
+      if (sp.life <= 0) latchSparks.splice(i, 1);
+    }
+
     // True flywheel & crank rotational momentum physics (τ_net = I · α)
-    // Wind torque scales smoothly with wind speed squared; clutch multiplies leverage
+    // Wind torque scales smoothly with wind speed squared; clutch & L2 pump latch multiply drive
     const windTorque =
-      (Math.pow(windSpeed / 12, 1.85) * 6.4 * windDir * gearClutch) +
+      (Math.pow(windSpeed / 12, 1.85) * 6.4 * windDir * gearClutch * pumpBoostLatch) +
       manualBend * 1.4;
     // Viscous aerodynamic drag + bearing friction + subtle piston pumping load
     const viscousDrag = 1.65 * gearOmega;
@@ -919,9 +1031,10 @@
     crankTrail.push({ angle: mainGearAngle * GEARS[3].ratio, speed: Math.abs(crankOmega) });
     if (crankTrail.length > 14) crankTrail.shift();
 
-    // Pump flow driven by gear speed (rectified via one-way check valves)
-    const pumpRate = Math.abs(gearOmega) * 0.032 * diffCfg.pumpMul; // tank fill fraction / sec
-    pumpFlowLpm = Math.abs(gearOmega) * 16.5 * diffCfg.pumpMul;
+    // Pump flow driven by gear speed (rectified via one-way check valves, +25% when L2 Pump latch closed!)
+    const l2Mul = LATCHES[1].latched ? 1.25 : 1.0;
+    const pumpRate = Math.abs(gearOmega) * 0.032 * diffCfg.pumpMul * l2Mul; // tank fill fraction / sec
+    pumpFlowLpm = Math.abs(gearOmega) * 16.5 * diffCfg.pumpMul * l2Mul;
 
     const canPump = lowerLevel > 0.16 && upperLevel < 0.96 && pumpRate > 0.001;
     const actualPump = canPump ? Math.min(pumpRate * dt, 0.96 - upperLevel, lowerLevel - 0.16) : 0;
@@ -2839,7 +2952,25 @@
       bmCtx.fill();
     }
 
-    // Bending direction arrow from straight line to bent tip
+    // Bending direction arrow & contact pin threshold markers in the lab
+    const contactR = stripLen * 0.92;
+    const pinDefs = [
+      { deg: 14, col: "#e58e26", latched: LATCHES[1].latched },
+      { deg: 30, col: "#e75c54", latched: LATCHES[2].latched },
+    ];
+    for (const pd of pinDefs) {
+      const a = (pd.deg * Math.PI) / 180;
+      const px = Math.sin(a) * contactR;
+      const py = -Math.cos(a) * contactR;
+      bmCtx.fillStyle = pd.latched ? pd.col : "#ffffff";
+      bmCtx.strokeStyle = pd.col;
+      bmCtx.lineWidth = 2;
+      bmCtx.beginPath();
+      bmCtx.arc(px, py, pd.latched ? 5 : 4, 0, Math.PI * 2);
+      bmCtx.fill();
+      bmCtx.stroke();
+    }
+
     const tip = ptsMid[segs];
     if (Math.abs(bendDeg) >= 3) {
       bmCtx.strokeStyle = "#e75c54";
@@ -2944,6 +3075,92 @@
     bmCtx.restore();
   }
 
+  function drawCircuitLatches() {
+    ctx.save();
+
+    // Copper trace wires connecting each latch to its target sculpture mechanism
+    for (const l of LATCHES) {
+      ctx.strokeStyle = l.latched ? l.color : "rgba(43, 74, 94, 0.28)";
+      ctx.lineWidth = l.latched ? 3.5 : 2;
+      ctx.setLineDash(l.latched ? [8, 8] : [4, 6]);
+      if (l.latched) ctx.lineDashOffset = -elapsed * 56;
+      ctx.beginPath();
+      ctx.moveTo(l.x + 28, l.y);
+      ctx.lineTo(l.wireEnd.x, l.wireEnd.y);
+      ctx.stroke();
+    }
+    ctx.setLineDash([]);
+
+    // Vertical latch relay panel positioned cleanly below belt & left of Gear 1
+    ctx.fillStyle = "rgba(26, 46, 61, 0.92)";
+    ctx.strokeStyle = "#d9a441";
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.roundRect(274, 430, 92, 134, 12);
+    ctx.fill();
+    ctx.stroke();
+
+    ctx.fillStyle = "#ffdf8c";
+    ctx.font = "900 7.5px ui-monospace, Consolas, monospace";
+    ctx.textAlign = "center";
+    ctx.fillText("CIRCUIT LATCHES", 320, 441);
+
+    // Each individual snap-contact latch switch
+    for (const l of LATCHES) {
+      const lx = l.x;
+      const ly = l.y;
+
+      // Latch plate
+      ctx.fillStyle = l.latched ? l.color + "33" : "rgba(255,255,255,0.06)";
+      ctx.strokeStyle = l.latched ? l.color : "rgba(255,255,255,0.16)";
+      ctx.lineWidth = 1.6;
+      ctx.beginPath();
+      ctx.roundRect(lx - 37, ly - 16, 80, 32, 7);
+      ctx.fill();
+      ctx.stroke();
+
+      // Contact bridge arm (open = angled up, latched = snapped flat closed!)
+      ctx.strokeStyle = l.latched ? "#ffffff" : "#93a8b8";
+      ctx.lineWidth = 2.6;
+      ctx.lineCap = "round";
+      ctx.beginPath();
+      ctx.moveTo(lx - 26, ly + 4);
+      ctx.lineTo(lx - 4, l.latched ? ly + 4 : ly - 6);
+      ctx.stroke();
+
+      // Terminal pin dot
+      ctx.fillStyle = l.latched ? l.color : "#6e8699";
+      if (l.latched) {
+        ctx.shadowColor = l.color;
+        ctx.shadowBlur = 10 + l.flash * 14;
+      }
+      ctx.beginPath();
+      ctx.arc(lx - 4, ly + 4, 4, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.shadowBlur = 0;
+
+      // Latch text & live state
+      ctx.textAlign = "left";
+      ctx.fillStyle = "#eef5fb";
+      ctx.font = "900 8.5px ui-sans-serif, system-ui, sans-serif";
+      ctx.fillText(l.label, lx + 4, ly - 3);
+      ctx.fillStyle = l.latched ? l.color : "#9fb3c4";
+      ctx.font = "800 7.5px ui-monospace, Consolas, monospace";
+      ctx.fillText(l.latched ? "LATCHED ●" : l.reqText, lx + 4, ly + 8);
+    }
+
+    // Electric snap sparks when a latch triggers!
+    for (const sp of latchSparks) {
+      ctx.globalAlpha = clamp(sp.life / sp.maxLife, 0, 1);
+      ctx.fillStyle = sp.color;
+      ctx.beginPath();
+      ctx.arc(sp.x, sp.y, sp.r, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    ctx.globalAlpha = 1;
+    ctx.restore();
+  }
+
   function render() {
     drawSkyAndBackdrop();
 
@@ -2956,6 +3173,7 @@
     for (const p of PARTS) drawHighlightHalo(p.id);
 
     drawDriveBeltAndFrames();
+    drawCircuitLatches();
     drawWindTower();
     drawGearTrainAndPump();
     drawTank(UPPER_TANK, upperLevel, upperSlosh, upperBubbles, "UPPER");
@@ -3077,6 +3295,7 @@
     crankMomentum = 0;
     crankKE = 0;
     crankTrail.length = 0;
+    resetLatches();
     upperLevel = 0.46;
     lowerLevel = 0.62;
     windMode = 0;
@@ -3125,6 +3344,7 @@
 
   btnClutch.addEventListener("click", cycleClutch);
   btnReset.addEventListener("click", resetSystem);
+  if (btnResetLatches) btnResetLatches.addEventListener("click", resetLatches);
   btnBimetal.addEventListener("click", () => toggleBimetalLab());
   btnCloseBimetal.addEventListener("click", () => toggleBimetalLab(false));
   btnTempCold.addEventListener("click", () => setHeatTemp(0));
@@ -3424,6 +3644,8 @@
       toggleBimetalLab();
     } else if (e.code === "KeyT") {
       cycleThermalRate();
+    } else if (e.code === "KeyU") {
+      resetLatches();
     } else if (e.code === "Digit1") {
       selectMetalPair("brass-steel");
     } else if (e.code === "Digit2") {
