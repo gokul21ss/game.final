@@ -439,6 +439,7 @@
   }
   let manualBend = 0; // -1..+1 direct mouse/keyboard bending of metallic strips
   let bendVelocity = 0;
+  let smoothedBendRad = 0; // smoothly interpolated thermal bend angle
   let bendingStrips = false;
   const heldKeys = new Set();
   let elapsed = 0;
@@ -1174,6 +1175,7 @@
 
     // Evaluate bimetallic circuit latches (BOTH temperature & bend thresholds must be met!)
     const bmNow = computeBimetalPhysics();
+    smoothedBendRad += (bmNow.bendRad - smoothedBendRad) * Math.min(1, dt * 8.5);
     const absDeg = Math.abs(bmNow.bendDeg);
     let pumpBoostLatch = 1;
     for (const l of LATCHES) {
@@ -1823,7 +1825,7 @@
       const st = strips[i];
       const wave = Math.sin(elapsed * st.freq * (0.6 + windSpeed * 0.1) + st.phase);
       // True differential thermal bending driven by selected metal pair (Δα × ΔT × L_free)!
-      const bimetalDeflect = bm.bendRad * 96 * bm.lenRatio;
+      const bimetalDeflect = smoothedBendRad * 96 * bm.lenRatio;
       const userDeflect = manualBend * 105 * bm.lenRatio;
       const sway = (flexAmount * 36 * bm.lenRatio) + wave * (10 + windSpeed * 1.4) * bm.lenRatio + bimetalDeflect + userDeflect;
       const effAngle = st.baseAngle + bm.mountRad * 0.72;
@@ -3162,14 +3164,14 @@
       const u = i / segs;
       const s = u * stripLen;
       let cx, cy, nx, ny;
-      if (Math.abs(bendRad) < 0.008) {
+      if (Math.abs(smoothedBendRad) < 0.008) {
         cx = 0;
         cy = -s;
         nx = -1;
         ny = 0;
       } else {
-        const R = stripLen / bendRad; // signed radius of curvature
-        const theta = bendRad * u;
+        const R = stripLen / smoothedBendRad; // signed radius of curvature
+        const theta = smoothedBendRad * u;
         cx = R * (1 - Math.cos(theta));
         cy = -R * Math.sin(theta);
         nx = -Math.cos(theta);
