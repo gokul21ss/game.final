@@ -873,8 +873,70 @@ kbd {
   min-width: 142px;
 }
 
+.heat-slider-group {
+  min-width: 264px;
+}
+
 .heat-slider-group .ctrl-label strong {
   color: var(--coral);
+}
+
+.thermal-ctrl-row {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.thermal-ctrl-row input[type="range"] {
+  flex: 1;
+  min-width: 82px;
+}
+
+.thermal-btn {
+  height: 24px;
+  padding: 0 7px;
+  border-radius: 999px;
+  border: 1px solid rgba(23, 48, 66, 0.14);
+  font-family: var(--font-sans);
+  font-size: 10px;
+  font-weight: 800;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: transform 0.08s ease, filter 0.12s ease;
+}
+
+.thermal-btn:active {
+  transform: scale(0.94);
+}
+
+.thermal-btn.cool {
+  background: #dff3ff;
+  color: #0b6ca8;
+  border-color: rgba(30, 155, 230, 0.32);
+}
+
+.thermal-btn.heat {
+  background: #ffe6e1;
+  color: #b5342c;
+  border-color: rgba(231, 92, 84, 0.35);
+}
+
+.rate-chip {
+  height: 24px;
+  min-width: 30px;
+  padding: 0 6px;
+  border-radius: 8px;
+  border: 1px solid rgba(23, 48, 66, 0.16);
+  background: #f4f7fa;
+  color: var(--ink);
+  font-family: var(--font-mono);
+  font-size: 10px;
+  font-weight: 800;
+  cursor: pointer;
+}
+
+.rate-chip:hover {
+  border-color: var(--amber);
 }
 
 input[type="range"].heat-range {

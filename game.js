@@ -9,6 +9,9 @@
   const windLabelVal = document.getElementById("wind-label-val");
   const heatSlider = document.getElementById("heat-slider");
   const heatLabelVal = document.getElementById("heat-label-val");
+  const btnCoolStep = document.getElementById("btn-cool-step");
+  const btnHeatStep = document.getElementById("btn-heat-step");
+  const btnThermalRate = document.getElementById("btn-thermal-rate");
   const btnMenu = document.getElementById("btn-menu");
   const metricDiff = document.getElementById("metric-diff");
   const metricWind = document.getElementById("metric-wind");
@@ -134,7 +137,13 @@
   let windSpeed = 8.5; // effective magnitude m/s
   let windDir = 1; // +1 right, -1 left
   let heatTemp = 35; // °C (0..120, reference T0 = 25°C) — thermal expansion curls bimetallic strips!
+  let displayedTemp = 35; // smoothly animated gauge column
+  let thermalRateMul = 1; // adjustable ramp multiplier: 1x / 2x / 4x
+  let activeThermalHold = 0; // -1 cooling button held, +1 heating button held, 0 idle
+  let thermalTrend = "HOLD"; // "HEATING" | "COOLING" | "HOLD"
+  let prevHeatTemp = 35;
   const REF_TEMP = 25;
+  const frostParticles = [];
   let showBimetalLab = true;
   let selectedPairKey = "brass-steel";
 
@@ -739,14 +748,44 @@
         }
       }
 
-      if (heldKeys.has("ArrowUp") || heldKeys.has("KeyW") || heldKeys.has("Equal")) {
-        setHeatTemp(heatTemp + dt * 42);
+      const rampSpeed = 30 * thermalRateMul;
+      if (heldKeys.has("ArrowUp") || heldKeys.has("KeyW") || heldKeys.has("Equal") || activeThermalHold > 0) {
+        setHeatTemp(heatTemp + dt * rampSpeed);
       }
-      if (heldKeys.has("ArrowDown") || heldKeys.has("KeyS") || heldKeys.has("Minus")) {
-        setHeatTemp(heatTemp - dt * 42);
+      if (heldKeys.has("ArrowDown") || heldKeys.has("KeyS") || heldKeys.has("Minus") || activeThermalHold < 0) {
+        setHeatTemp(heatTemp - dt * rampSpeed);
       }
       if (heldKeys.has("KeyZ")) setWindSpeed(baseWindSpeed - dt * 8);
       if (heldKeys.has("KeyX")) setWindSpeed(baseWindSpeed + dt * 8);
+    }
+
+    // Track live thermal status & animate visible thermometer liquid smoothly
+    const tempDelta = heatTemp - prevHeatTemp;
+    if (tempDelta > 0.08) thermalTrend = "HEATING";
+    else if (tempDelta < -0.08) thermalTrend = "COOLING";
+    else thermalTrend = "HOLD";
+    prevHeatTemp = heatTemp;
+    displayedTemp += (heatTemp - displayedTemp) * Math.min(1, dt * 8.5);
+    heatLabelVal.textContent = `${Math.round(heatTemp)}°C • ${thermalTrend}`;
+
+    // Emit rising warm thermal wave particles when heating, or frost crystals when cooling
+    if (heatTemp < 23 && frostParticles.length < 24 && Math.random() < clamp((25 - heatTemp) / 25, 0.15, 0.9) * 0.45) {
+      frostParticles.push({
+        x: TOWER_X - 72 + rand(0, 144),
+        y: FLOOR_Y - 40 - rand(0, 90),
+        vx: windDir * windSpeed * 1.4 + rand(-12, 12),
+        vy: rand(16, 38),
+        r: rand(2, 4.5),
+        life: 1.5,
+        maxLife: 1.5,
+      });
+    }
+    for (let i = frostParticles.length - 1; i >= 0; i--) {
+      const fp = frostParticles[i];
+      fp.life -= dt;
+      fp.x += fp.vx * dt;
+      fp.y += fp.vy * dt;
+      if (fp.life <= 0 || fp.y > FLOOR_Y - 24) frostParticles.splice(i, 1);
     }
 
     // Heat convection bonus (warm air rising accelerates rotor slightly; cooling settles it)
@@ -1289,30 +1328,49 @@
       ctx.restore();
     }
 
-    // Small glowing thermal emitter coil bar on top of tower plinth
+    // Cooling frost mist crystals when below room temperature
+    if (heatTemp < 23 && frostParticles.length > 0) {
+      ctx.save();
+      const coolNorm = clamp((25 - heatTemp) / 25, 0, 1);
+      const cGrad = ctx.createRadialGradient(TOWER_X, FLOOR_Y - 32, 8, TOWER_X, FLOOR_Y - 82, 135);
+      cGrad.addColorStop(0, `rgba(98, 200, 255, ${(0.34 * coolNorm).toFixed(2)})`);
+      cGrad.addColorStop(1, "rgba(98, 200, 255, 0)");
+      ctx.fillStyle = cGrad;
+      ctx.beginPath();
+      ctx.arc(TOWER_X, FLOOR_Y - 68, 135, 0, Math.PI * 2);
+      ctx.fill();
+
+      for (const fp of frostParticles) {
+        const a = clamp(fp.life / fp.maxLife, 0, 1) * 0.85;
+        ctx.fillStyle = `rgba(215, 244, 255, ${a.toFixed(3)})`;
+        ctx.strokeStyle = `rgba(56, 168, 232, ${(a * 0.8).toFixed(3)})`;
+        ctx.lineWidth = 1;
+        ctx.beginPath();
+        ctx.arc(fp.x, fp.y, fp.r, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
+      }
+      ctx.restore();
+    }
+
+    // Small glowing thermal emitter coil bar on top of tower plinth (blue when cooling, red/amber when heating)
     ctx.save();
-    ctx.fillStyle = heatNorm > 0.15 ? `rgb(${Math.round(130 + heatNorm * 125)}, ${Math.round(70 + (1 - heatNorm) * 40)}, 50)` : "#586f80";
+    if (heatTemp < 22) {
+      const coolAmt = clamp((22 - heatTemp) / 22, 0, 1);
+      ctx.fillStyle = `rgb(${Math.round(90 - coolAmt * 55)}, ${Math.round(165 + coolAmt * 45)}, 245)`;
+    } else if (heatTemp > 32) {
+      const hotAmt = clamp((heatTemp - 32) / 88, 0, 1);
+      ctx.fillStyle = `rgb(${Math.round(150 + hotAmt * 105)}, ${Math.round(115 - hotAmt * 45)}, 48)`;
+    } else {
+      ctx.fillStyle = "#5f7a8c";
+    }
     ctx.beginPath();
     ctx.roundRect(TOWER_X - 48, FLOOR_Y - 31, 96, 8, 4);
     ctx.fill();
-
-    // Compact vertical thermometer gauge mounted on left side of tower mast
-    const thX = TOWER_X - 28;
-    const thY = 398;
-    const thH = 112;
-    ctx.fillStyle = "rgba(255, 255, 255, 0.82)";
-    ctx.strokeStyle = "#2b4a5e";
-    ctx.lineWidth = 2;
-    ctx.beginPath();
-    ctx.roundRect(thX - 5, thY, 10, thH, 5);
-    ctx.fill();
-    ctx.stroke();
-    const fillH = Math.max(8, heatNorm * (thH - 8));
-    ctx.fillStyle = heatNorm > 0.65 ? "#e75c54" : heatNorm > 0.35 ? "#f39c12" : "#38a3f1";
-    ctx.beginPath();
-    ctx.roundRect(thX - 3, thY + thH - 4 - fillH, 6, fillH, 3);
-    ctx.fill();
     ctx.restore();
+
+    // Large visible glass-bulb Thermometer Gauge mounted cleanly beside the tower
+    drawTemperatureGauge(94, 344, 186);
 
     const flexAmount = clamp(windSpeed / 16, 0.08, 1.35) * windDir;
     for (let i = 0; i < strips.length; i++) {
@@ -1937,6 +1995,124 @@
     ctx.restore();
   }
 
+  function drawTemperatureGauge(gx, gy, gh) {
+    const tNorm = clamp(displayedTemp / 120, 0, 1);
+    const tubeW = 20;
+    const bulbR = 20;
+    const fillCol =
+      displayedTemp < 22
+        ? "#2da8f2"
+        : displayedTemp < 42
+        ? "#2ec4b6"
+        : displayedTemp < 78
+        ? "#f5a623"
+        : "#e75c54";
+
+    ctx.save();
+
+    // Backing placard card so the gauge pops crisply against the sunlit sky
+    ctx.fillStyle = "rgba(255, 255, 255, 0.88)";
+    ctx.strokeStyle = "rgba(23, 48, 66, 0.18)";
+    ctx.lineWidth = 2;
+    ctx.shadowColor = "rgba(23, 48, 66, 0.14)";
+    ctx.shadowBlur = 12;
+    ctx.shadowOffsetY = 4;
+    ctx.beginPath();
+    ctx.roundRect(gx - 38, gy - 36, 94, gh + 88, 16);
+    ctx.fill();
+    ctx.stroke();
+    ctx.shadowColor = "transparent";
+
+    // Top digital °C readout pill
+    ctx.fillStyle = fillCol;
+    ctx.beginPath();
+    ctx.roundRect(gx - 28, gy - 26, 74, 22, 999);
+    ctx.fill();
+    ctx.fillStyle = "#ffffff";
+    ctx.font = "900 12px ui-monospace, Consolas, monospace";
+    ctx.textAlign = "center";
+    ctx.textBaseline = "middle";
+    ctx.fillText(`${Math.round(displayedTemp)}°C`, gx + 9, gy - 14.5);
+
+    // Outer glass tube
+    ctx.fillStyle = "#ebf3f8";
+    ctx.strokeStyle = "#2b4a5e";
+    ctx.lineWidth = 2.6;
+    ctx.beginPath();
+    ctx.roundRect(gx - tubeW * 0.5, gy + 4, tubeW, gh - 12, 10);
+    ctx.fill();
+    ctx.stroke();
+
+    // Colored mercury column
+    const innerH = gh - 20;
+    const fillH = Math.max(8, tNorm * innerH);
+    const fillY = gy + 4 + (gh - 12) - 4 - fillH;
+    const mGrad = ctx.createLinearGradient(gx - 6, 0, gx + 6, 0);
+    mGrad.addColorStop(0, fillCol);
+    mGrad.addColorStop(0.45, "#ffffff88");
+    mGrad.addColorStop(1, fillCol);
+    ctx.fillStyle = fillCol;
+    ctx.beginPath();
+    ctx.roundRect(gx - 6, fillY, 12, fillH + 14, 6);
+    ctx.fill();
+    ctx.fillStyle = mGrad;
+    ctx.beginPath();
+    ctx.roundRect(gx - 6, fillY, 12, fillH + 14, 6);
+    ctx.fill();
+
+    // Bottom spherical glass bulb
+    ctx.fillStyle = fillCol;
+    ctx.strokeStyle = "#2b4a5e";
+    ctx.lineWidth = 2.6;
+    ctx.beginPath();
+    ctx.arc(gx, gy + gh + 2, bulbR, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+
+    // Bulb glossy highlight
+    ctx.fillStyle = "rgba(255, 255, 255, 0.52)";
+    ctx.beginPath();
+    ctx.ellipse(gx - 6, gy + gh - 5, 5, 8, -0.4, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Graduated scale ticks (0, 25 T0, 50, 75, 100, 120)
+    const ticks = [0, 25, 50, 75, 100, 120];
+    ctx.font = "800 9.5px ui-monospace, Consolas, monospace";
+    ctx.textAlign = "left";
+    ctx.textBaseline = "middle";
+    for (const val of ticks) {
+      const ty = gy + 4 + (gh - 12) - 4 - (val / 120) * innerH;
+      const isRef = val === REF_TEMP;
+      ctx.strokeStyle = isRef ? "#0e9aa7" : "rgba(23, 48, 66, 0.45)";
+      ctx.lineWidth = isRef ? 2.4 : 1.5;
+      ctx.beginPath();
+      ctx.moveTo(gx + tubeW * 0.5 + 2, ty);
+      ctx.lineTo(gx + tubeW * 0.5 + (isRef ? 13 : 9), ty);
+      ctx.stroke();
+      ctx.fillStyle = isRef ? "#0b7c87" : "#405c70";
+      ctx.fillText(isRef ? "25°T₀" : `${val}°`, gx + tubeW * 0.5 + 14, ty);
+    }
+
+    // Bottom status stamp (COOLING / AMBIENT / HEATING)
+    const statusText =
+      displayedTemp < 22 ? "COOLING" : displayedTemp > 38 ? "HEATING" : "AMBIENT";
+    ctx.fillStyle = fillCol;
+    ctx.font = "900 9px ui-sans-serif, system-ui, sans-serif";
+    ctx.textAlign = "center";
+    ctx.fillText(statusText, gx + 9, gy + gh + 34);
+
+    // Subtle brass feed pipe linking bulb to tower emitter
+    ctx.strokeStyle = fillCol;
+    ctx.globalAlpha = 0.55;
+    ctx.lineWidth = 4;
+    ctx.beginPath();
+    ctx.moveTo(gx + bulbR, gy + gh + 2);
+    ctx.lineTo(TOWER_X - 48, FLOOR_Y - 27);
+    ctx.stroke();
+
+    ctx.restore();
+  }
+
   function drawControlConsole() {
     const { x, y, w, h } = CONSOLE_BOX;
 
@@ -2418,7 +2594,12 @@
   function setHeatTemp(v) {
     heatTemp = clamp(v, 0, 120);
     heatSlider.value = String(Math.round(heatTemp));
-    heatLabelVal.textContent = `${Math.round(heatTemp)}°C`;
+    heatLabelVal.textContent = `${Math.round(heatTemp)}°C • ${thermalTrend}`;
+  }
+
+  function cycleThermalRate() {
+    thermalRateMul = thermalRateMul === 1 ? 2 : thermalRateMul === 2 ? 4 : 1;
+    btnThermalRate.textContent = `${thermalRateMul}×`;
   }
 
   function selectMetalPair(key) {
@@ -2517,6 +2698,17 @@
   btnTempCold.addEventListener("click", () => setHeatTemp(0));
   btnTempRoom.addEventListener("click", () => setHeatTemp(25));
   btnTempHot.addEventListener("click", () => setHeatTemp(120));
+  btnThermalRate.addEventListener("click", cycleThermalRate);
+
+  // Cool & Heat buttons: click nudges ±5°C, press-and-hold ramps continuously!
+  btnCoolStep.addEventListener("click", () => setHeatTemp(heatTemp - 5));
+  btnHeatStep.addEventListener("click", () => setHeatTemp(heatTemp + 5));
+  btnCoolStep.addEventListener("pointerdown", () => { activeThermalHold = -1; });
+  btnHeatStep.addEventListener("pointerdown", () => { activeThermalHold = 1; });
+  const stopThermalHold = () => { activeThermalHold = 0; };
+  window.addEventListener("pointerup", stopThermalHold);
+  window.addEventListener("pointercancel", stopThermalHold);
+  window.addEventListener("blur", stopThermalHold);
   for (const btn of metalBtns) {
     btn.addEventListener("click", () => selectMetalPair(btn.dataset.pair));
   }
@@ -2759,6 +2951,8 @@
       btnLabels.click();
     } else if (e.code === "KeyB") {
       toggleBimetalLab();
+    } else if (e.code === "KeyT") {
+      cycleThermalRate();
     } else if (e.code === "Digit1") {
       selectMetalPair("brass-steel");
     } else if (e.code === "Digit2") {

@@ -244,10 +244,15 @@
 
       <div class="slider-group heat-slider-group">
         <label for="heat-slider" class="ctrl-label">
-          <span>TEMP (T₀ 25°C)</span>
-          <strong id="heat-label-val">35°C</strong>
+          <span>HEATING / COOLING</span>
+          <strong id="heat-label-val">35°C • HOLD</strong>
         </label>
-        <input id="heat-slider" class="heat-range" type="range" min="0" max="120" step="1" value="35" />
+        <div class="thermal-ctrl-row">
+          <button id="btn-cool-step" class="thermal-btn cool" type="button" title="Cool strip (click −5°C or hold, ↓ / S)">&minus; Cool</button>
+          <input id="heat-slider" class="heat-range" type="range" min="0" max="120" step="1" value="35" />
+          <button id="btn-heat-step" class="thermal-btn heat" type="button" title="Heat strip (click +5°C or hold, ↑ / W)">+ Heat</button>
+          <button id="btn-thermal-rate" class="rate-chip" type="button" title="Adjust heating &amp; cooling ramp speed (T)">1&times;</button>
+        </div>
       </div>
 
       <div class="dock-divider"></div>
