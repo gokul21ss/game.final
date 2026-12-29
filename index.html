@@ -256,8 +256,15 @@
         </div>
 
         <!-- Difficulty Selection & Info -->
-        <div class="start-section-label">SELECT DIFFICULTY</div>
+        <div class="start-section-label">SELECT LEVEL / DIFFICULTY</div>
         <div class="difficulty-grid" role="radiogroup" aria-label="Difficulty level">
+          <button class="diff-card" type="button" data-diff="tutorial" role="radio" aria-checked="false">
+            <div class="diff-top">
+              <span class="diff-name">Tutorial</span>
+              <span class="diff-tag tutorial">GUIDED LAB</span>
+            </div>
+            <p class="diff-info">Beginner-friendly 4-step walkthrough teaching heating, bending, crank movement &amp; latches.</p>
+          </button>
           <button class="diff-card" type="button" data-diff="easy" role="radio" aria-checked="false">
             <div class="diff-top">
               <span class="diff-name">Easy</span>
@@ -289,6 +296,17 @@
         </div>
       </div>
     </section>
+
+    <!-- Beginner Guided Tutorial Banner -->
+    <aside id="tutorial-card" class="tutorial-card hidden" aria-live="polite" aria-label="Beginner tutorial guide">
+      <div class="tut-head">
+        <span id="tut-step-badge" class="tut-step-badge">STEP 1 OF 4</span>
+        <button id="btn-tut-skip" class="mini-reset-btn" type="button">Exit Guide</button>
+      </div>
+      <h3 id="tut-title" class="tut-title">1. Heat the Metallic Strip</h3>
+      <p id="tut-desc" class="tut-desc">Raise temperature to 60&deg;C+ using + Heat, the Temp slider, or W / &uarr;.</p>
+      <div id="tut-progress" class="tut-progress">Current: 35&deg;C / 60&deg;C</div>
+    </aside>
 
     <!-- Bottom Interactive Controls Dock -->
     <footer class="controls-dock">

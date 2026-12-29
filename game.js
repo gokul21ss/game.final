@@ -60,6 +60,12 @@
   const bmDeflectVal = document.getElementById("bm-deflect-val");
   const bmStrengthTier = document.getElementById("bm-strength-tier");
   const btnResetLatches = document.getElementById("btn-reset-latches");
+  const tutorialCard = document.getElementById("tutorial-card");
+  const tutStepBadge = document.getElementById("tut-step-badge");
+  const tutTitle = document.getElementById("tut-title");
+  const tutDesc = document.getElementById("tut-desc");
+  const tutProgress = document.getElementById("tut-progress");
+  const btnTutSkip = document.getElementById("btn-tut-skip");
   const metalBtns = Array.from(document.querySelectorAll(".metal-btn"));
   const btnMute = document.getElementById("btn-mute");
   const btnPause = document.getElementById("btn-pause");
@@ -114,6 +120,14 @@
 
   // Difficulty settings
   const DIFFICULTIES = {
+    tutorial: {
+      name: "Tutorial",
+      pumpMul: 1.25,
+      drainMul: 0.7,
+      gustAmp: 0.4,
+      baseWind: 7.5,
+      goalHtml: "Goal: Complete the <strong>4-step Guided Lab</strong> (Heating, Bending, Crank &amp; Latch).",
+    },
     easy: {
       name: "Easy",
       pumpMul: 1.25,
@@ -140,6 +154,61 @@
     },
   };
   let difficulty = "medium";
+  let tutorialActive = false;
+  let tutorialStep = 0; // 0: Heat, 1: Bend, 2: Crank, 3: Latch, 4: Done
+
+  const TUTORIAL_STEPS = [
+    {
+      badge: "STEP 1 OF 4 • HEATING",
+      title: "1. Heat the Metallic Strip",
+      desc: "Raise temperature to 60°C+ using + Heat, the Temp slider, or W / ↑.",
+      check: () => heatTemp >= 60,
+      progress: () => `Temp: ${Math.round(heatTemp)}°C / 60°C`,
+    },
+    {
+      badge: "STEP 2 OF 4 • BENDING",
+      title: "2. Bend the Strip",
+      desc: "Drag the tower strips with your mouse or press ← / → (or watch heat bend Brass/Steel ≥ 14°).",
+      check: () => Math.abs(computeBimetalPhysics().bendDeg) >= 14 || Math.abs(manualBend) >= 0.25,
+      progress: () => `Bend: ${Math.abs(Math.round(computeBimetalPhysics().bendDeg))}° (Manual: ${Math.round(Math.abs(manualBend) * 100)}%)`,
+    },
+    {
+      badge: "STEP 3 OF 4 • CRANK",
+      title: "3. Spin the Flywheel Crank",
+      desc: "Increase Wind Speed (10+ m/s) or press G for a Gust to overcome friction and spin the crank!",
+      check: () => !crankStalled && Math.abs(crankMomentum) >= 5,
+      progress: () => (crankStalled ? "Crank: STALLED — needs wind/gust!" : `Momentum: ${Math.abs(crankMomentum).toFixed(1)} / 5.0 kg·m²/s`),
+    },
+    {
+      badge: "STEP 4 OF 4 • LATCHES",
+      title: "4. Activate a Circuit Latch",
+      desc: "Combine Heat ≥ 60°C and Bend ≥ 14° to snap L2 Pump Latch closed!",
+      check: () => LATCHES[1].latched,
+      progress: () => (LATCHES[1].latched ? "L2 Pump: LATCHED!" : `L2 Pump: OPEN (Need ≥60°C & ≥14°)`),
+    },
+    {
+      badge: "TUTORIAL COMPLETE!",
+      title: "Great Job, Engineer!",
+      desc: "You mastered heating, bending, crank momentum, and circuit latches. Keep exploring or switch levels in the top menu!",
+      check: () => false,
+      progress: () => "All 4 steps mastered ✓",
+    },
+  ];
+
+  function updateTutorial() {
+    if (!tutorialActive || !tutorialCard) return;
+    const step = TUTORIAL_STEPS[tutorialStep];
+    if (!step) return;
+    if (tutorialStep < 4 && step.check()) {
+      tutorialStep += 1;
+      audio.chime(1.1);
+    }
+    const cur = TUTORIAL_STEPS[tutorialStep];
+    tutStepBadge.textContent = cur.badge;
+    tutTitle.textContent = cur.title;
+    tutDesc.textContent = cur.desc;
+    tutProgress.textContent = cur.progress();
+  }
 
   let baseWindSpeed = 8.5; // m/s slider value
   let gustBoost = 0;
@@ -1250,6 +1319,7 @@
     }
 
     audio.update(windSpeed, cascadeNorm);
+    updateTutorial();
     updateUI();
   }
 
@@ -3327,7 +3397,7 @@
     difficulty = key;
     const cfg = DIFFICULTIES[key];
     metricDiff.textContent = cfg.name;
-    btnMenu.classList.remove("easy", "medium", "hard");
+    btnMenu.classList.remove("tutorial", "easy", "medium", "hard");
     btnMenu.classList.add(key);
     diffGoalLine.innerHTML = cfg.goalHtml;
     for (const card of diffCards) {
@@ -3439,6 +3509,13 @@
     iconPause.classList.remove("hidden");
     iconPlay.classList.add("hidden");
     startOverlay.classList.add("hidden");
+    tutorialActive = difficulty === "tutorial";
+    tutorialStep = 0;
+    if (tutorialCard) tutorialCard.classList.toggle("hidden", !tutorialActive);
+    if (tutorialActive) {
+      resetSystem();
+      updateTutorial();
+    }
     if (!muted) {
       audio.enable();
       audio.chime(0.9);
@@ -3473,6 +3550,12 @@
   btnClutch.addEventListener("click", cycleClutch);
   btnReset.addEventListener("click", resetSystem);
   if (btnResetLatches) btnResetLatches.addEventListener("click", resetLatches);
+  if (btnTutSkip) {
+    btnTutSkip.addEventListener("click", () => {
+      tutorialActive = false;
+      if (tutorialCard) tutorialCard.classList.add("hidden");
+    });
+  }
   btnBimetal.addEventListener("click", () => toggleBimetalLab());
   btnCloseBimetal.addEventListener("click", () => toggleBimetalLab(false));
   btnTempCold.addEventListener("click", () => setHeatTemp(0));
