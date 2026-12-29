@@ -145,6 +145,10 @@
   let gustBoost = 0;
   let windSpeed = 8.5; // effective magnitude m/s
   let windDir = 1; // +1 right, -1 left
+  let weatherState = "BREEZE"; // "CALM" | "BREEZE" | "GUST"
+  let weatherTimer = 5.5; // seconds until next wind shift in Auto mode
+  let weatherTargetMul = 1.0;
+  let weatherCurrentMul = 1.0;
   let heatTemp = 35; // °C (0..120, reference T0 = 25°C) — thermal expansion curls bimetallic strips!
   let displayedTemp = 35; // smoothly animated gauge column
   let thermalRateMul = 1; // adjustable ramp multiplier: 1x / 2x / 4x
@@ -265,7 +269,8 @@
   let gearOmega = 0; // rad/s of main 24T gear (now driven by flywheel inertia!)
   let crankMomentum = 0; // angular momentum L = I·ω (kg·m²/s)
   let crankKE = 0; // rotational kinetic energy ½·I·ω² (J)
-  let crankTrend = "STEADY"; // "GAINING" | "LOSING" | "STEADY"
+  let crankTrend = "STEADY"; // "GAINING" | "LOSING" | "STEADY" | "STALLED"
+  let crankStalled = false;
   let prevGearSpeed = 0;
   const CRANK_INERTIA = 3.6; // weighted brass flywheel moment of inertia (I)
   const crankTrail = []; // recent crank handle angles for speed trail arc
@@ -934,16 +939,38 @@
       if (hw.life <= 0 || hw.y < 110) heatWaves.splice(i, 1);
     }
 
-    // Wind calculation (plus thermal updraft & manual strip impulse)
+    // Wind calculation (plus changing gusts, calm periods, thermal updraft & manual strip impulse)
     const diffCfg = DIFFICULTIES[difficulty];
     if (windMode === 0) {
+      weatherTimer -= dt;
+      if (weatherTimer <= 0) {
+        if (weatherState === "BREEZE") {
+          // Alternate between strong gusts and calm lulls
+          if (Math.random() < 0.48) {
+            weatherState = "CALM";
+            weatherTargetMul = 0.08; // drops wind down into a calm lull
+            weatherTimer = rand(3.5, 5.5);
+          } else {
+            weatherState = "GUST";
+            weatherTargetMul = 1.45 + diffCfg.gustAmp * 0.15;
+            weatherTimer = rand(3.0, 4.8);
+          }
+        } else {
+          weatherState = "BREEZE";
+          weatherTargetMul = 1.0;
+          weatherTimer = rand(4.5, 7.0);
+        }
+      }
+      weatherCurrentMul += (weatherTargetMul - weatherCurrentMul) * Math.min(1, dt * 1.4);
       const wave = Math.sin(elapsed * 0.65) * diffCfg.gustAmp + Math.sin(elapsed * 1.35) * (diffCfg.gustAmp * 0.5);
-      windSpeed = clamp(baseWindSpeed + wave + gustBoost + thermalUpdraft, 0, 24);
+      windSpeed = clamp(baseWindSpeed * weatherCurrentMul + wave * weatherCurrentMul + gustBoost + thermalUpdraft, 0, 24);
       windDir = difficulty === "hard" && Math.sin(elapsed * 0.24) < -0.55 ? -1 : 1;
     } else if (windMode === 1) {
+      weatherState = gustBoost > 1.5 ? "GUST" : baseWindSpeed < 2.0 ? "CALM" : "BREEZE";
       windSpeed = clamp(baseWindSpeed + gustBoost + thermalUpdraft, 0, 24);
       windDir = 1;
     } else {
+      weatherState = gustBoost > 1.5 ? "GUST" : baseWindSpeed < 2.0 ? "CALM" : "BREEZE";
       windSpeed = clamp(baseWindSpeed + gustBoost + thermalUpdraft, 0, 24);
       windDir = -1;
     }
@@ -991,19 +1018,27 @@
     const windTorque =
       (Math.pow(windSpeed / 12, 1.85) * 6.4 * windDir * gearClutch * pumpBoostLatch) +
       manualBend * 1.4;
-    // Viscous aerodynamic drag + bearing friction + subtle piston pumping load
-    const viscousDrag = 1.65 * gearOmega;
-    const bearingFriction = Math.abs(gearOmega) > 0.04 ? Math.sign(gearOmega) * 0.42 : 0;
-    const pumpLoad = (upperLevel < 0.96 && lowerLevel > 0.16 && Math.abs(gearOmega) > 0.04)
-      ? Math.sign(gearOmega) * (0.28 + upperLevel * 0.35)
-      : 0;
-    const netTorque = windTorque - viscousDrag - bearingFriction - pumpLoad;
-    const alpha = netTorque / CRANK_INERTIA;
-
-    gearOmega += alpha * dt;
-    // Prevent micro-jitter near zero when wind is calm
-    if (windSpeed < 0.3 && Math.abs(manualBend) < 0.05 && Math.abs(gearOmega) < 0.03) {
+    // Static breakaway friction: during calm periods, crank can stall until a gust or manual bend restarts it!
+    const staticBreakaway = 0.85 + (upperLevel < 0.96 && lowerLevel > 0.16 ? 0.25 : 0);
+    if (Math.abs(gearOmega) < 0.08 && Math.abs(windTorque) < staticBreakaway) {
       gearOmega = 0;
+      crankStalled = true;
+    } else {
+      crankStalled = false;
+      // Viscous aerodynamic drag + bearing friction + subtle piston pumping load
+      const viscousDrag = 1.65 * gearOmega;
+      const bearingFriction = Math.abs(gearOmega) > 0.04 ? Math.sign(gearOmega) * 0.42 : 0;
+      const pumpLoad = (upperLevel < 0.96 && lowerLevel > 0.16 && Math.abs(gearOmega) > 0.04)
+        ? Math.sign(gearOmega) * (0.28 + upperLevel * 0.35)
+        : 0;
+      const netTorque = windTorque - viscousDrag - bearingFriction - pumpLoad;
+      const alpha = netTorque / CRANK_INERTIA;
+
+      gearOmega += alpha * dt;
+      if (Math.abs(gearOmega) < 0.05 && Math.abs(windTorque) < staticBreakaway) {
+        gearOmega = 0;
+        crankStalled = true;
+      }
     }
     gearOmega = clamp(gearOmega, -6.2, 6.2);
 
@@ -1014,7 +1049,8 @@
 
     const absSpeed = Math.abs(gearOmega);
     const speedDelta = absSpeed - prevGearSpeed;
-    if (speedDelta > 0.0025) crankTrend = "GAINING";
+    if (crankStalled) crankTrend = "STALLED";
+    else if (speedDelta > 0.0025) crankTrend = "GAINING";
     else if (speedDelta < -0.0025) crankTrend = "LOSING";
     else crankTrend = "STEADY";
     prevGearSpeed = absSpeed;
@@ -2066,8 +2102,15 @@
     const pillX = g4.x - 58;
     const pillY = 502;
     const trendColor =
-      crankTrend === "GAINING" ? "#19a974" : crankTrend === "LOSING" ? "#e75c54" : "#1e9be6";
-    const trendIcon = crankTrend === "GAINING" ? "▲" : crankTrend === "LOSING" ? "▼" : "●";
+      crankTrend === "STALLED"
+        ? "#e75c54"
+        : crankTrend === "GAINING"
+        ? "#19a974"
+        : crankTrend === "LOSING"
+        ? "#e58e26"
+        : "#1e9be6";
+    const trendIcon =
+      crankTrend === "STALLED" ? "■" : crankTrend === "GAINING" ? "▲" : crankTrend === "LOSING" ? "▼" : "●";
     ctx.fillStyle = "rgba(255, 255, 255, 0.92)";
     ctx.strokeStyle = trendColor;
     ctx.lineWidth = 2;
@@ -2083,7 +2126,11 @@
 
     ctx.fillStyle = trendColor;
     ctx.font = "900 10px ui-monospace, Consolas, monospace";
-    ctx.fillText(`${trendIcon} ${Math.abs(crankMomentum).toFixed(1)} kg·m²/s`, pillX + 8, pillY + 25);
+    ctx.fillText(
+      crankStalled ? "■ STALLED (CALM)" : `${trendIcon} ${Math.abs(crankMomentum).toFixed(1)} kg·m²/s`,
+      pillX + 8,
+      pillY + 25
+    );
 
     // Mini momentum progress bar
     ctx.fillStyle = "rgba(23, 48, 66, 0.12)";
@@ -3299,6 +3346,11 @@
     upperLevel = 0.46;
     lowerLevel = 0.62;
     windMode = 0;
+    weatherState = "BREEZE";
+    weatherTimer = 5.5;
+    weatherTargetMul = 1.0;
+    weatherCurrentMul = 1.0;
+    crankStalled = false;
     btnDir.textContent = `Mode: ${WIND_MODES[windMode]}`;
   }
 
