@@ -3,159 +3,155 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
-  <title>Solar Drift — Arcade Space Shooter</title>
+  <title>AeroFlow — Wind-Powered Kinetic Sculpture World</title>
   <link rel="stylesheet" href="style.css" />
 </head>
 <body>
-  <div id="game-shell">
-    <canvas id="game-canvas" aria-label="Solar Drift game canvas"></canvas>
+  <div id="app-shell">
+    <canvas id="scene-canvas" aria-label="Interactive wind-powered kinetic sculpture simulation"></canvas>
 
-    <!-- In-game HUD -->
-    <header id="hud" class="hud hidden" aria-live="polite">
-      <div class="hud-group hud-left">
-        <div class="stat-card">
-          <span class="stat-label">SCORE</span>
-          <span id="score-value" class="stat-value">0</span>
+    <!-- Top Header & Live Telemetry -->
+    <header class="top-bar">
+      <div class="brand-card">
+        <div class="brand-badge" aria-hidden="true">
+          <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round">
+            <path d="M9.59 4.59A2 2 0 1 1 11 8H2"></path>
+            <path d="M12.59 19.41A2 2 0 1 0 14 16H2"></path>
+            <path d="M17.73 7.73A2.5 2.5 0 1 1 19.5 12H2"></path>
+          </svg>
         </div>
-        <div class="stat-card subtle">
-          <span class="stat-label">BEST</span>
-          <span id="best-value" class="stat-value">0</span>
-        </div>
-        <div id="combo-badge" class="combo-badge hidden">
-          <span id="combo-text">x1</span>
-          <div class="combo-track">
-            <div id="combo-fill" class="combo-fill"></div>
-          </div>
+        <div>
+          <h1 class="brand-title">Aero<span>Flow</span></h1>
+          <p class="brand-sub">Wind Kinetic Sculpture &amp; Hydro Lab</p>
         </div>
       </div>
 
-      <div class="hud-group hud-center">
-        <div class="wave-pill">
-          <span class="wave-label">WAVE</span>
-          <span id="wave-value" class="wave-value">1</span>
+      <div class="telemetry-strip" aria-live="polite">
+        <div class="metric-chip sky">
+          <span class="metric-label">WIND</span>
+          <span id="metric-wind" class="metric-val">8.5 m/s</span>
+        </div>
+        <div class="metric-chip amber">
+          <span class="metric-label">GEAR RPM</span>
+          <span id="metric-rpm" class="metric-val">0</span>
+        </div>
+        <div class="metric-chip aqua">
+          <span class="metric-label">WATER HEAD</span>
+          <span id="metric-level" class="metric-val">45%</span>
+        </div>
+        <div class="metric-chip emerald">
+          <span class="metric-label">POWER OUT</span>
+          <span id="metric-power" class="metric-val">0 W</span>
         </div>
       </div>
+    </header>
 
-      <div class="hud-group hud-right">
-        <div class="lives-wrap" aria-label="Shield integrity">
-          <span class="stat-label">HULL</span>
-          <div id="lives-pips" class="lives-pips"></div>
+    <!-- Compact Energy Conversion Bar Chart -->
+    <aside id="energy-panel" class="energy-panel" aria-label="Energy conversion stages">
+      <div class="panel-heading">ENERGY TRANSFORMATION</div>
+      <div class="bar-row">
+        <span class="bar-name">Wind</span>
+        <div class="bar-track"><div id="bar-wind" class="bar-fill fill-wind"></div></div>
+        <span id="val-wind-w" class="bar-pct">0W</span>
+      </div>
+      <div class="bar-row">
+        <span class="bar-name">Strips</span>
+        <div class="bar-track"><div id="bar-strips" class="bar-fill fill-strips"></div></div>
+        <span id="val-strips-w" class="bar-pct">0W</span>
+      </div>
+      <div class="bar-row">
+        <span class="bar-name">Gears</span>
+        <div class="bar-track"><div id="bar-gears" class="bar-fill fill-gears"></div></div>
+        <span id="val-gears-w" class="bar-pct">0W</span>
+      </div>
+      <div class="bar-row">
+        <span class="bar-name">Stored</span>
+        <div class="bar-track"><div id="bar-water" class="bar-fill fill-water"></div></div>
+        <span id="val-water-j" class="bar-pct">0J</span>
+      </div>
+      <div class="bar-row">
+        <span class="bar-name">Output</span>
+        <div class="bar-track"><div id="bar-out" class="bar-fill fill-out"></div></div>
+        <span id="val-out-w" class="bar-pct">0W</span>
+      </div>
+      <div class="panel-tip">Click any sculpture part to learn how it works!</div>
+    </aside>
+
+    <!-- Interactive Educational Inspector Card -->
+    <section id="inspector-card" class="inspector-card hidden" role="dialog" aria-label="Component educational details">
+      <div class="inspector-head">
+        <div>
+          <span id="insp-stage" class="insp-stage">STAGE 1</span>
+          <h2 id="insp-title" class="insp-title">Metallic Wind Strips</h2>
         </div>
-        <button id="btn-autofire" class="icon-btn" type="button" title="Toggle Auto-Fire (F)" aria-label="Toggle Auto-Fire" aria-pressed="false">
-          <span class="btn-tag">AUTO</span>
+        <button id="btn-close-insp" class="close-btn" type="button" aria-label="Close info card">&times;</button>
+      </div>
+      <p id="insp-desc" class="insp-desc"></p>
+      <div id="insp-formula" class="insp-formula"></div>
+      <div class="insp-stats">
+        <div class="insp-stat">
+          <span id="insp-stat-1-label" class="insp-stat-label">LIVE</span>
+          <span id="insp-stat-1-val" class="insp-stat-val">-</span>
+        </div>
+        <div class="insp-stat">
+          <span id="insp-stat-2-label" class="insp-stat-label">METRIC</span>
+          <span id="insp-stat-2-val" class="insp-stat-val">-</span>
+        </div>
+      </div>
+      <div id="insp-fact" class="insp-fact"></div>
+    </section>
+
+    <!-- Bottom Interactive Controls Dock -->
+    <footer class="controls-dock">
+      <div class="slider-group">
+        <label for="wind-slider" class="ctrl-label">
+          <span>WIND SPEED</span>
+          <strong id="wind-label-val">8.5 m/s</strong>
+        </label>
+        <input id="wind-slider" type="range" min="0" max="20" step="0.5" value="8.5" />
+      </div>
+
+      <div class="dock-divider"></div>
+
+      <div class="btn-group">
+        <button id="btn-gust" class="pill-btn accent-sky" type="button" title="Trigger a strong wind gust (G)">
+          Gust Burst
         </button>
-        <button id="btn-mute" class="icon-btn" type="button" title="Toggle Sound (M)" aria-label="Toggle Sound" aria-pressed="false">
-          <svg id="icon-sound-on" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+        <button id="btn-dir" class="pill-btn" type="button" title="Cycle wind mode (D)">
+          Mode: Auto
+        </button>
+        <button id="btn-valve" class="pill-btn toggle active" type="button" aria-pressed="true" title="Open or close upper tank spillway (V)">
+          Spillway: Open
+        </button>
+        <button id="btn-flow" class="pill-btn toggle active" type="button" aria-pressed="true" title="Show energy flow arrows (E)">
+          Energy Flow
+        </button>
+        <button id="btn-labels" class="pill-btn toggle active" type="button" aria-pressed="true" title="Show educational diagram callouts (L)">
+          Labels
+        </button>
+        <button id="btn-mute" class="pill-btn icon-only" type="button" aria-pressed="false" title="Toggle ambient sound (M)" aria-label="Toggle Sound">
+          <svg id="icon-sound-on" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
             <polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"></polygon>
             <path d="M15.54 8.46a5 5 0 0 1 0 7.07"></path>
             <path d="M19.07 4.93a10 10 0 0 1 0 14.14"></path>
           </svg>
-          <svg id="icon-sound-off" class="hidden" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <svg id="icon-sound-off" class="hidden" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
             <polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"></polygon>
             <line x1="23" y1="9" x2="17" y2="15"></line>
             <line x1="17" y1="9" x2="23" y2="15"></line>
           </svg>
         </button>
-        <button id="btn-pause" class="icon-btn" type="button" title="Pause (P / Esc)" aria-label="Pause Game">
-          <svg viewBox="0 0 24 24" width="18" height="18" fill="currentColor" aria-hidden="true">
+        <button id="btn-pause" class="pill-btn icon-only" type="button" aria-pressed="false" title="Pause simulation (Space)" aria-label="Pause Simulation">
+          <svg id="icon-pause" viewBox="0 0 24 24" width="16" height="16" fill="currentColor" aria-hidden="true">
             <rect x="6" y="4" width="4" height="16" rx="1"></rect>
             <rect x="14" y="4" width="4" height="16" rx="1"></rect>
           </svg>
+          <svg id="icon-play" class="hidden" viewBox="0 0 24 24" width="16" height="16" fill="currentColor" aria-hidden="true">
+            <polygon points="6 4 20 12 6 20 6 4"></polygon>
+          </svg>
         </button>
       </div>
-    </header>
-
-    <!-- Bottom status strip: dash + active powerups -->
-    <div id="hud-bottom" class="hud-bottom hidden">
-      <div class="dash-meter">
-        <span class="dash-label">DASH</span>
-        <div class="dash-track">
-          <div id="dash-fill" class="dash-fill"></div>
-        </div>
-        <span class="dash-key">SHIFT</span>
-      </div>
-      <div id="powerup-strip" class="powerup-strip"></div>
-    </div>
-
-    <!-- Wave banner -->
-    <div id="wave-banner" class="wave-banner hidden" aria-hidden="true">
-      <span id="wave-banner-title">WAVE 1</span>
-      <span id="wave-banner-sub" class="wave-banner-sub">HOSTILES INBOUND</span>
-    </div>
-
-    <!-- Start Overlay -->
-    <section id="overlay-start" class="overlay">
-      <div class="panel">
-        <div class="eyebrow">ARCADE VECTOR SHOOTER</div>
-        <h1 class="title">SOLAR <span>DRIFT</span></h1>
-        <p class="subtitle">
-          Weave through hostile formations, chain rapid kills for up to 8&times; combo, and phase-dash past incoming lancers.
-        </p>
-
-        <div class="controls-grid">
-          <div class="control-chip"><kbd>WASD</kbd> / <kbd>&larr;&uarr;&darr;&rarr;</kbd><span>Pilot</span></div>
-          <div class="control-chip"><kbd>Mouse</kbd> / <kbd>Space</kbd><span>Aim &amp; Fire</span></div>
-          <div class="control-chip"><kbd>Shift</kbd> / <kbd>RMB</kbd><span>Phase Dash</span></div>
-          <div class="control-chip"><kbd>F</kbd><span>Auto-Fire</span></div>
-        </div>
-
-        <div class="panel-actions">
-          <button id="btn-start" class="primary-btn" type="button">PLAY</button>
-        </div>
-
-        <div id="start-best" class="start-best">BEST SCORE: <strong id="start-best-value">0</strong></div>
-      </div>
-    </section>
-
-    <!-- Pause Overlay -->
-    <section id="overlay-pause" class="overlay hidden">
-      <div class="panel panel-compact">
-        <div class="eyebrow">SYSTEM STANDBY</div>
-        <h2 class="title-sm">PAUSED</h2>
-        <div class="panel-actions stack">
-          <button id="btn-resume" class="primary-btn" type="button">RESUME</button>
-          <button id="btn-restart-pause" class="secondary-btn" type="button">RESTART</button>
-        </div>
-        <p class="hint">Press <kbd>P</kbd> or <kbd>Esc</kbd> to resume</p>
-      </div>
-    </section>
-
-    <!-- Game Over Overlay -->
-    <section id="overlay-gameover" class="overlay hidden">
-      <div class="panel">
-        <div class="eyebrow">SIGNAL LOST</div>
-        <h2 class="title-sm">GAME OVER</h2>
-        <div id="new-best-pill" class="new-best-pill hidden">NEW HIGH SCORE</div>
-
-        <div class="summary-grid">
-          <div class="summary-item">
-            <span class="summary-label">SCORE</span>
-            <span id="final-score" class="summary-value accent">0</span>
-          </div>
-          <div class="summary-item">
-            <span class="summary-label">BEST</span>
-            <span id="final-best" class="summary-value">0</span>
-          </div>
-          <div class="summary-item">
-            <span class="summary-label">WAVE</span>
-            <span id="final-wave" class="summary-value">1</span>
-          </div>
-          <div class="summary-item">
-            <span class="summary-label">DEFEATED</span>
-            <span id="final-kills" class="summary-value">0</span>
-          </div>
-          <div class="summary-item">
-            <span class="summary-label">MAX COMBO</span>
-            <span id="final-combo" class="summary-value">x1</span>
-          </div>
-        </div>
-
-        <div class="panel-actions">
-          <button id="btn-restart" class="primary-btn" type="button">PLAY AGAIN</button>
-        </div>
-        <p class="hint">Press <kbd>Enter</kbd> or <kbd>Space</kbd> to relaunch</p>
-      </div>
-    </section>
+    </footer>
   </div>
 
   <script src="game.js" defer></script>
