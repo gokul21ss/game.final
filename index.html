@@ -1,11 +1,13 @@
 <!DOCTYPE html>
 <html lang="en">
+
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
   <title>AeroFlow — Wind-Powered Kinetic Sculpture World</title>
   <link rel="stylesheet" href="style.css" />
 </head>
+
 <body>
   <div id="app-shell">
     <canvas id="scene-canvas" aria-label="Interactive wind-powered kinetic sculpture simulation"></canvas>
@@ -14,7 +16,8 @@
     <header class="top-bar">
       <div class="brand-card">
         <div class="brand-badge" aria-hidden="true">
-          <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round">
+          <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2.2"
+            stroke-linecap="round">
             <path d="M9.59 4.59A2 2 0 1 1 11 8H2"></path>
             <path d="M12.59 19.41A2 2 0 1 0 14 16H2"></path>
             <path d="M17.73 7.73A2.5 2.5 0 1 1 19.5 12H2"></path>
@@ -27,7 +30,8 @@
       </div>
 
       <div class="telemetry-strip" aria-live="polite">
-        <button id="btn-menu" class="difficulty-badge medium" type="button" title="Open title, instructions & difficulty">
+        <button id="btn-menu" class="difficulty-badge medium" type="button"
+          title="Open title, instructions & difficulty">
           <span class="metric-label">DIFFICULTY</span>
           <span id="metric-diff" class="metric-val">Medium</span>
         </button>
@@ -67,27 +71,37 @@
       <div class="panel-heading">ENERGY TRANSFORMATION</div>
       <div class="bar-row">
         <span class="bar-name">Wind</span>
-        <div class="bar-track"><div id="bar-wind" class="bar-fill fill-wind"></div></div>
+        <div class="bar-track">
+          <div id="bar-wind" class="bar-fill fill-wind"></div>
+        </div>
         <span id="val-wind-w" class="bar-pct">0W</span>
       </div>
       <div class="bar-row">
         <span class="bar-name">Strips</span>
-        <div class="bar-track"><div id="bar-strips" class="bar-fill fill-strips"></div></div>
+        <div class="bar-track">
+          <div id="bar-strips" class="bar-fill fill-strips"></div>
+        </div>
         <span id="val-strips-w" class="bar-pct">0W</span>
       </div>
       <div class="bar-row">
         <span class="bar-name">Gears</span>
-        <div class="bar-track"><div id="bar-gears" class="bar-fill fill-gears"></div></div>
+        <div class="bar-track">
+          <div id="bar-gears" class="bar-fill fill-gears"></div>
+        </div>
         <span id="val-gears-w" class="bar-pct">0W</span>
       </div>
       <div class="bar-row">
         <span class="bar-name">Stored</span>
-        <div class="bar-track"><div id="bar-water" class="bar-fill fill-water"></div></div>
+        <div class="bar-track">
+          <div id="bar-water" class="bar-fill fill-water"></div>
+        </div>
         <span id="val-water-j" class="bar-pct">0J</span>
       </div>
       <div class="bar-row">
         <span class="bar-name">Output</span>
-        <div class="bar-track"><div id="bar-out" class="bar-fill fill-out"></div></div>
+        <div class="bar-track">
+          <div id="bar-out" class="bar-fill fill-out"></div>
+        </div>
         <span id="val-out-w" class="bar-pct">0W</span>
       </div>
       <div class="panel-tip">Click any sculpture part to learn how it works!</div>
@@ -127,7 +141,8 @@
         <button id="btn-close-bimetal" class="close-btn" type="button" aria-label="Hide Bimetallic Lab">&times;</button>
       </div>
 
-      <canvas id="bimetal-canvas" width="320" height="232" aria-label="Zoomed bimetallic strip bending simulation"></canvas>
+      <canvas id="bimetal-canvas" width="320" height="232"
+        aria-label="Zoomed bimetallic strip bending simulation"></canvas>
 
       <div class="metal-pair-row" role="group" aria-label="Select bonded metal pair">
         <button class="metal-btn active" type="button" data-pair="brass-steel">Brass/Steel</button>
@@ -192,7 +207,8 @@
       <div class="latch-box" aria-label="Thermostat circuit latches">
         <div class="latch-head">
           <span>CIRCUIT LATCHES</span>
-          <button id="btn-reset-latches" class="mini-reset-btn" type="button" title="Reset circuit latches (U)">Reset (U)</button>
+          <button id="btn-reset-latches" class="mini-reset-btn" type="button" title="Reset circuit latches (U)">Reset
+            (U)</button>
         </div>
         <div class="latch-list">
           <div id="latch-row-l1" class="latch-row cool">
@@ -227,7 +243,8 @@
         <div class="start-eyebrow">INTERACTIVE WIND &amp; HYDRO LAB</div>
         <h2 id="start-title" class="start-title">Aero<span>Flow</span></h2>
         <p class="start-subtitle">
-          Harness coastal winds across flexing metallic strips, interlocking gears, and glass water tanks to light the hydro beacon.
+          Harness coastal winds across flexing metallic strips, interlocking gears, and glass water tanks to light the
+          hydro beacon.
         </p>
 
         <!-- Instructions -->
@@ -237,28 +254,32 @@
             <span class="instr-badge sky">1</span>
             <div>
               <strong>Bend Metallic Strips</strong>
-              <span>Drag the tower strips with your mouse, or hold <kbd>&larr;</kbd> <kbd>&rarr;</kbd> / <kbd>[</kbd> <kbd>]</kbd> to flex &amp; release.</span>
+              <span>Drag the tower strips with your mouse, or hold <kbd>&larr;</kbd> <kbd>&rarr;</kbd> / <kbd>[</kbd>
+                <kbd>]</kbd> to flex &amp; release.</span>
             </div>
           </div>
           <div class="instr-item">
             <span class="instr-badge coral">2</span>
             <div>
               <strong>Adjust Strip Heat</strong>
-              <span>Slide Temp (0–120°C), drag the Heat lever, or press <kbd>&uarr;</kbd> <kbd>&darr;</kbd> / <kbd>W</kbd> <kbd>S</kbd>. Press <kbd>B</kbd> for the Metal Lab.</span>
+              <span>Slide Temp (0–120°C), drag the Heat lever, or press <kbd>&uarr;</kbd> <kbd>&darr;</kbd> /
+                <kbd>W</kbd> <kbd>S</kbd>. Press <kbd>B</kbd> for the Metal Lab.</span>
             </div>
           </div>
           <div class="instr-item">
             <span class="instr-badge aqua">3</span>
             <div>
               <strong>Operate the System</strong>
-              <span><kbd>Z</kbd>/<kbd>X</kbd> Wind, <kbd>C</kbd> Clutch, <kbd>G</kbd> Gust, <kbd>V</kbd> Spillway, <kbd>D</kbd> Mode, <kbd>R</kbd> Reset, <kbd>Space</kbd> Pause.</span>
+              <span><kbd>Z</kbd>/<kbd>X</kbd> Wind, <kbd>C</kbd> Clutch, <kbd>G</kbd> Gust, <kbd>V</kbd> Spillway,
+                <kbd>D</kbd> Mode, <kbd>R</kbd> Reset, <kbd>Space</kbd> Pause.</span>
             </div>
           </div>
           <div class="instr-item">
             <span class="instr-badge emerald">4</span>
             <div>
               <strong>Inspect &amp; Overlays</strong>
-              <span>Click any sculpture part to learn its formula. Toggle <kbd>E</kbd> Flow, <kbd>L</kbd> Labels, or <kbd>M</kbd> Sound.</span>
+              <span>Click any sculpture part to learn its formula. Toggle <kbd>E</kbd> Flow, <kbd>L</kbd> Labels, or
+                <kbd>M</kbd> Sound.</span>
             </div>
           </div>
         </div>
@@ -271,35 +292,40 @@
               <span class="diff-name">Tutorial</span>
               <span class="diff-tag tutorial">GUIDED LAB</span>
             </div>
-            <p class="diff-info">Beginner-friendly 4-step walkthrough teaching heating, bending, crank movement &amp; latches.</p>
+            <p class="diff-info">Beginner-friendly 4-step walkthrough teaching heating, bending, crank movement &amp;
+              latches.</p>
           </button>
           <button class="diff-card" type="button" data-diff="easy" role="radio" aria-checked="false">
             <div class="diff-top">
               <span class="diff-name">Easy</span>
               <span class="diff-tag easy">BREEZE LAB</span>
             </div>
-            <p class="diff-info">Gentle steady winds, +25% pump efficiency, and slow tank drain. Ideal for relaxed learning.</p>
+            <p class="diff-info">Gentle steady winds, +25% pump efficiency, and slow tank drain. Ideal for relaxed
+              learning.</p>
           </button>
           <button class="diff-card selected" type="button" data-diff="medium" role="radio" aria-checked="true">
             <div class="diff-top">
               <span class="diff-name">Medium</span>
               <span class="diff-tag medium">ENGINEER</span>
             </div>
-            <p class="diff-info">Natural coastal breeze shifts with balanced 1.0&times; gear torque, pump flow, and spillway drain.</p>
+            <p class="diff-info">Natural coastal breeze shifts with balanced 1.0&times; gear torque, pump flow, and
+              spillway drain.</p>
           </button>
           <button class="diff-card" type="button" data-diff="hard" role="radio" aria-checked="false">
             <div class="diff-top">
               <span class="diff-name">Hard</span>
               <span class="diff-tag hard">STORM SURGE</span>
             </div>
-            <p class="diff-info">Shifting gusts, faster spillway drain (+35%), and 0.85&times; pump efficiency for a balancing challenge.</p>
+            <p class="diff-info">Shifting gusts, faster spillway drain (+35%), and 0.85&times; pump efficiency for a
+              balancing challenge.</p>
           </button>
           <button class="diff-card" type="button" data-diff="challenge" role="radio" aria-checked="false">
             <div class="diff-top">
               <span class="diff-name">Challenge</span>
               <span class="diff-tag challenge">PRECISION LAB</span>
             </div>
-            <p class="diff-info">Multiple strip pairs, shifting gusts &amp; lulls, rising tide, and tight activation windows.</p>
+            <p class="diff-info">Multiple strip pairs, shifting gusts &amp; lulls, rising tide, and tight activation
+              windows.</p>
           </button>
         </div>
         <div id="diff-goal-line" class="diff-goal-line">
@@ -324,7 +350,8 @@
     </aside>
 
     <!-- Challenging Precision Lab Objective Card -->
-    <aside id="challenge-card" class="challenge-card hidden" aria-live="polite" aria-label="Precision challenge objectives">
+    <aside id="challenge-card" class="challenge-card hidden" aria-live="polite"
+      aria-label="Precision challenge objectives">
       <div class="tut-head">
         <span class="ch-badge">PRECISION CHALLENGE</span>
         <span id="ch-score-badge" class="ch-score">0 / 3</span>
@@ -346,7 +373,8 @@
     </aside>
 
     <!-- Level Complete Victory Overlay -->
-    <section id="victory-overlay" class="start-overlay hidden" role="dialog" aria-modal="true" aria-labelledby="victory-title">
+    <section id="victory-overlay" class="start-overlay hidden" role="dialog" aria-modal="true"
+      aria-labelledby="victory-title">
       <div class="start-card victory-card">
         <div class="start-eyebrow victory-eyebrow">SYSTEM OPERATING AT PEAK</div>
         <h2 id="victory-title" class="start-title">Level <span>Complete!</span></h2>
@@ -381,7 +409,8 @@
     </section>
 
     <!-- System Failure Overlay -->
-    <section id="failure-overlay" class="start-overlay hidden" role="dialog" aria-modal="true" aria-labelledby="failure-title">
+    <section id="failure-overlay" class="start-overlay hidden" role="dialog" aria-modal="true"
+      aria-labelledby="failure-title">
       <div class="start-card failure-card">
         <div class="start-eyebrow failure-eyebrow">SYSTEM FAILURE</div>
         <h2 id="failure-title" class="start-title">Sculpture <span>Failed</span></h2>
@@ -412,10 +441,13 @@
           <strong id="heat-label-val">35°C • HOLD</strong>
         </label>
         <div class="thermal-ctrl-row">
-          <button id="btn-cool-step" class="thermal-btn cool" type="button" title="Cool strip (click −5°C or hold, ↓ / S)">&minus; Cool</button>
+          <button id="btn-cool-step" class="thermal-btn cool" type="button"
+            title="Cool strip (click −5°C or hold, ↓ / S)">&minus; Cool</button>
           <input id="heat-slider" class="heat-range" type="range" min="0" max="120" step="1" value="35" />
-          <button id="btn-heat-step" class="thermal-btn heat" type="button" title="Heat strip (click +5°C or hold, ↑ / W)">+ Heat</button>
-          <button id="btn-thermal-rate" class="rate-chip" type="button" title="Adjust heating &amp; cooling ramp speed (T)">1&times;</button>
+          <button id="btn-heat-step" class="thermal-btn heat" type="button"
+            title="Heat strip (click +5°C or hold, ↑ / W)">+ Heat</button>
+          <button id="btn-thermal-rate" class="rate-chip" type="button"
+            title="Adjust heating &amp; cooling ramp speed (T)">1&times;</button>
         </div>
       </div>
 
@@ -431,39 +463,48 @@
         <button id="btn-dir" class="pill-btn" type="button" title="Cycle wind mode (D)">
           Mode: Auto
         </button>
-        <button id="btn-valve" class="pill-btn toggle active" type="button" aria-pressed="true" title="Open or close upper tank spillway (V)">
+        <button id="btn-valve" class="pill-btn toggle active" type="button" aria-pressed="true"
+          title="Open or close upper tank spillway (V)">
           Spillway: 100%
         </button>
-        <button id="btn-flow" class="pill-btn toggle active" type="button" aria-pressed="true" title="Show energy flow arrows (E)">
+        <button id="btn-flow" class="pill-btn toggle active" type="button" aria-pressed="true"
+          title="Show energy flow arrows (E)">
           Flow
         </button>
-        <button id="btn-labels" class="pill-btn toggle active" type="button" aria-pressed="true" title="Show educational diagram callouts (L)">
+        <button id="btn-labels" class="pill-btn toggle active" type="button" aria-pressed="true"
+          title="Show educational diagram callouts (L)">
           Labels
         </button>
-        <button id="btn-bimetal" class="pill-btn toggle active" type="button" aria-pressed="true" title="Toggle Bimetallic Bending Lab (B)">
+        <button id="btn-bimetal" class="pill-btn toggle active" type="button" aria-pressed="true"
+          title="Toggle Bimetallic Bending Lab (B)">
           Metal Lab
         </button>
         <button id="btn-reset" class="pill-btn" type="button" title="Reset levers, heat &amp; water (R)">
           Reset
         </button>
-        <button id="btn-mute" class="pill-btn icon-only" type="button" aria-pressed="false" title="Toggle ambient sound (M)" aria-label="Toggle Sound">
-          <svg id="icon-sound-on" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+        <button id="btn-mute" class="pill-btn icon-only" type="button" aria-pressed="false"
+          title="Toggle ambient sound (M)" aria-label="Toggle Sound">
+          <svg id="icon-sound-on" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor"
+            stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
             <polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"></polygon>
             <path d="M15.54 8.46a5 5 0 0 1 0 7.07"></path>
             <path d="M19.07 4.93a10 10 0 0 1 0 14.14"></path>
           </svg>
-          <svg id="icon-sound-off" class="hidden" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <svg id="icon-sound-off" class="hidden" viewBox="0 0 24 24" width="16" height="16" fill="none"
+            stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
             <polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"></polygon>
             <line x1="23" y1="9" x2="17" y2="15"></line>
             <line x1="17" y1="9" x2="23" y2="15"></line>
           </svg>
         </button>
-        <button id="btn-pause" class="pill-btn icon-only" type="button" aria-pressed="false" title="Pause simulation (Space)" aria-label="Pause Simulation">
+        <button id="btn-pause" class="pill-btn icon-only" type="button" aria-pressed="false"
+          title="Pause simulation (Space)" aria-label="Pause Simulation">
           <svg id="icon-pause" viewBox="0 0 24 24" width="16" height="16" fill="currentColor" aria-hidden="true">
             <rect x="6" y="4" width="4" height="16" rx="1"></rect>
             <rect x="14" y="4" width="4" height="16" rx="1"></rect>
           </svg>
-          <svg id="icon-play" class="hidden" viewBox="0 0 24 24" width="16" height="16" fill="currentColor" aria-hidden="true">
+          <svg id="icon-play" class="hidden" viewBox="0 0 24 24" width="16" height="16" fill="currentColor"
+            aria-hidden="true">
             <polygon points="6 4 20 12 6 20 6 4"></polygon>
           </svg>
         </button>
@@ -473,4 +514,5 @@
 
   <script src="game.js" defer></script>
 </body>
+
 </html>
