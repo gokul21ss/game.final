@@ -947,8 +947,8 @@ kbd {
 
 .difficulty-grid {
   display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
-  gap: 9px;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 8px;
   text-align: left;
 }
 
@@ -1127,7 +1127,88 @@ kbd {
   color: #0b6ca8;
 }
 
-/* Bottom Dock */
+.diff-card.selected[data-diff="challenge"] {
+  border-color: var(--violet);
+  background: #f5f1ff;
+  box-shadow: 0 6px 18px rgba(108, 92, 231, 0.22);
+}
+
+.diff-tag.challenge { background: #ebe5ff; color: #523dc2; }
+
+.difficulty-badge.challenge {
+  border-top-color: var(--violet);
+}
+
+/* Precision Challenge Card */
+.challenge-card {
+  position: absolute;
+  top: 82px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 15;
+  width: min(370px, calc(100vw - 32px));
+  padding: 10px 13px;
+  border-radius: 16px;
+  background: rgba(255, 255, 255, 0.95);
+  border: 2px solid var(--violet);
+  box-shadow: 0 14px 36px rgba(20, 56, 84, 0.22);
+  backdrop-filter: blur(12px);
+}
+
+.ch-badge {
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: #ebe5ff;
+  color: #523dc2;
+  font-family: var(--font-mono);
+  font-size: 9.5px;
+  font-weight: 900;
+  letter-spacing: 0.08em;
+}
+
+.ch-score {
+  font-family: var(--font-mono);
+  font-size: 11px;
+  font-weight: 900;
+  color: #523dc2;
+}
+
+.ch-list {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin-top: 6px;
+}
+
+.ch-item {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  padding: 4px 8px;
+  border-radius: 8px;
+  background: #f5f7fa;
+  font-size: 11px;
+  color: var(--ink-soft);
+}
+
+.ch-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: #b8c7d4;
+  flex-shrink: 0;
+}
+
+.ch-item.done {
+  background: #eafaf3;
+  color: #127c55;
+  font-weight: 700;
+}
+
+.ch-item.done .ch-dot {
+  background: #19a974;
+  box-shadow: 0 0 8px #19a974;
+}
 .controls-dock {
   position: absolute;
   bottom: 14px;

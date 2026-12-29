@@ -66,6 +66,11 @@
   const tutDesc = document.getElementById("tut-desc");
   const tutProgress = document.getElementById("tut-progress");
   const btnTutSkip = document.getElementById("btn-tut-skip");
+  const challengeCard = document.getElementById("challenge-card");
+  const chScoreBadge = document.getElementById("ch-score-badge");
+  const chObj1 = document.getElementById("ch-obj-1");
+  const chObj2 = document.getElementById("ch-obj-2");
+  const chObj3 = document.getElementById("ch-obj-3");
   const metalBtns = Array.from(document.querySelectorAll(".metal-btn"));
   const btnMute = document.getElementById("btn-mute");
   const btnPause = document.getElementById("btn-pause");
@@ -152,10 +157,45 @@
       baseWind: 10.5,
       goalHtml: "Goal: Tame storm gusts, keep the tank above 25%, and hit <strong>140+ W</strong> output!",
     },
+    challenge: {
+      name: "Challenge",
+      pumpMul: 0.8,
+      drainMul: 1.45,
+      gustAmp: 3.4,
+      baseWind: 9.5,
+      goalHtml: "Goal: Master <strong>2 metal pairs</strong>, <strong>tight temp bands</strong>, rising tide &amp; <strong>L2+L3 latches</strong>!",
+    },
   };
   let difficulty = "medium";
   let tutorialActive = false;
   let tutorialStep = 0; // 0: Heat, 1: Bend, 2: Crank, 3: Latch, 4: Done
+  let challengeActive = false;
+  let chDone1 = false;
+  let chDone2 = false;
+  let chDone3 = false;
+
+  function updateChallenge() {
+    if (!challengeActive || !challengeCard) return;
+    const bm = computeBimetalPhysics();
+    const absDeg = Math.abs(bm.bendDeg);
+    if (!chDone1 && selectedPairKey === "brass-steel" && heatTemp >= 48 && heatTemp <= 56 && absDeg >= 8 && absDeg <= 12) {
+      chDone1 = true;
+      audio.chime(1.1);
+    }
+    if (!chDone2 && selectedPairKey === "al-invar" && heatTemp >= 82 && heatTemp <= 92 && absDeg >= 52 && absDeg <= 64) {
+      chDone2 = true;
+      audio.chime(1.1);
+    }
+    if (!chDone3 && LATCHES[1].latched && LATCHES[2].latched && upperLevel >= 0.4 && Math.abs(crankMomentum) >= 12) {
+      chDone3 = true;
+      audio.chime(1.25);
+    }
+    if (chObj1) chObj1.classList.toggle("done", chDone1);
+    if (chObj2) chObj2.classList.toggle("done", chDone2);
+    if (chObj3) chObj3.classList.toggle("done", chDone3);
+    const count = (chDone1 ? 1 : 0) + (chDone2 ? 1 : 0) + (chDone3 ? 1 : 0);
+    if (chScoreBadge) chScoreBadge.textContent = count === 3 ? "3 / 3 ★" : `${count} / 3`;
+  }
 
   const TUTORIAL_STEPS = [
     {
@@ -1320,6 +1360,7 @@
 
     audio.update(windSpeed, cascadeNorm);
     updateTutorial();
+    updateChallenge();
     updateUI();
   }
 
@@ -3397,7 +3438,7 @@
     difficulty = key;
     const cfg = DIFFICULTIES[key];
     metricDiff.textContent = cfg.name;
-    btnMenu.classList.remove("tutorial", "easy", "medium", "hard");
+    btnMenu.classList.remove("tutorial", "easy", "medium", "hard", "challenge");
     btnMenu.classList.add(key);
     diffGoalLine.innerHTML = cfg.goalHtml;
     for (const card of diffCards) {
@@ -3512,9 +3553,15 @@
     tutorialActive = difficulty === "tutorial";
     tutorialStep = 0;
     if (tutorialCard) tutorialCard.classList.toggle("hidden", !tutorialActive);
-    if (tutorialActive) {
+    challengeActive = difficulty === "challenge";
+    chDone1 = false;
+    chDone2 = false;
+    chDone3 = false;
+    if (challengeCard) challengeCard.classList.toggle("hidden", !challengeActive);
+    if (tutorialActive || challengeActive) {
       resetSystem();
       updateTutorial();
+      updateChallenge();
     }
     if (!muted) {
       audio.enable();
