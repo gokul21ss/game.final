@@ -16,8 +16,10 @@
   const metricDiff = document.getElementById("metric-diff");
   const metricWind = document.getElementById("metric-wind");
   const metricHeat = document.getElementById("metric-heat");
+  const metricBend = document.getElementById("metric-bend");
   const metricRpm = document.getElementById("metric-rpm");
   const metricLevel = document.getElementById("metric-level");
+  const metricLatches = document.getElementById("metric-latches");
   const metricPower = document.getElementById("metric-power");
 
   const barWind = document.getElementById("bar-wind");
@@ -1365,10 +1367,16 @@
   }
 
   function updateUI() {
+    const bm = computeBimetalPhysics();
+    const activeLatches = LATCHES.filter((l) => l.latched).map((l) => l.id.toUpperCase());
+    const crankRpm = Math.round(Math.abs((gearOmega * (24 / 16) * 60) / (Math.PI * 2)));
+
     metricWind.textContent = `${windSpeed.toFixed(1)} m/s`;
     metricHeat.textContent = `${Math.round(heatTemp)}°C`;
-    metricRpm.textContent = `${Math.round(Math.abs((gearOmega * 60) / (Math.PI * 2)))}`;
+    metricBend.textContent = `${bm.bendDeg >= 0 ? "+" : ""}${Math.round(bm.bendDeg)}°`;
+    metricRpm.textContent = crankStalled ? "STALL" : `${crankRpm}`;
     metricLevel.textContent = `${Math.round(upperLevel * 100)}%`;
+    metricLatches.textContent = activeLatches.length > 0 ? activeLatches.join(" ") : "0/3";
     metricPower.textContent = `${powerOutW} W`;
 
     barWind.style.width = `${clamp((powerWindW / 620) * 100, 0, 100)}%`;
