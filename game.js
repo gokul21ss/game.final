@@ -72,6 +72,11 @@
   let showFlow = true;
   let showLabels = true;
   let valveOpen = true;
+  let valveAmount = 1.0; // 0 (closed) to 1 (wide open), driven by Spillway Lever or V key
+  let gearClutch = 1.0; // 0.6 (Low), 1.0 (Std), 1.5 (Boost)
+  let gustPull = 0; // 0..1 spring-loaded pull lever animation
+  let activeLever = null; // id of currently dragged canvas lever
+  let hoveredLever = null;
   let muted = true; // Starts muted cleanly; user clicks speaker to hear wind/chimes/water
   let windMode = 0; // 0: Auto, 1: L->R, 2: R->L
   const WIND_MODES = ["Auto", "L → R", "R → L"];
@@ -163,6 +168,79 @@
   const LOWER_TANK = { x: 780, y: 478, w: 404, h: 108, capacityL: 240 };
   const TURBINE = { x: 1112, y: 412, r: 58, paddles: 8 };
 
+  // Interactive on-canvas control console mounted on the architectural floor deck
+  const CONSOLE_BOX = { x: 160, y: 604, w: 960, h: 94 };
+  const LEVERS = [
+    {
+      id: "wind",
+      label: "WIND THROTTLE",
+      sub: "0–20 m/s",
+      color: "#1e9be6",
+      dark: "#0d6ca8",
+      x: 222,
+      y: 650,
+      w: 170,
+      kind: "horizontal",
+      getNorm: () => clamp(baseWindSpeed / 20, 0, 1),
+      setNorm: (t) => {
+        baseWindSpeed = Math.round(clamp(t, 0, 1) * 40) / 2;
+        windSlider.value = String(baseWindSpeed);
+        windLabelVal.textContent = `${baseWindSpeed.toFixed(1)} m/s`;
+      },
+      readout: () => `${baseWindSpeed.toFixed(1)} m/s`,
+    },
+    {
+      id: "clutch",
+      label: "GEAR CLUTCH",
+      sub: "LOW • STD • BOOST",
+      color: "#e58e26",
+      dark: "#a45d0d",
+      x: 454,
+      y: 650,
+      w: 170,
+      kind: "horizontal",
+      getNorm: () => (gearClutch <= 0.75 ? 0 : gearClutch >= 1.25 ? 1 : 0.5),
+      setNorm: (t) => {
+        gearClutch = t < 0.33 ? 0.6 : t > 0.66 ? 1.5 : 1.0;
+      },
+      readout: () => (gearClutch < 0.8 ? "0.6× LOW" : gearClutch > 1.2 ? "1.5× BOOST" : "1.0× STD"),
+    },
+    {
+      id: "valve",
+      label: "SPILLWAY VALVE",
+      sub: "CLOSED ↔ OPEN",
+      color: "#0e9aa7",
+      dark: "#08636c",
+      x: 686,
+      y: 650,
+      w: 170,
+      kind: "horizontal",
+      getNorm: () => valveAmount,
+      setNorm: (t) => {
+        valveAmount = clamp(t, 0, 1);
+        valveOpen = valveAmount > 0.05;
+        syncToggleBtn(btnValve, valveOpen, `Spillway: ${valveOpen ? `${Math.round(valveAmount * 100)}%` : "Closed"}`);
+      },
+      readout: () => (valveAmount <= 0.05 ? "CLOSED" : `${Math.round(valveAmount * 100)}% OPEN`),
+    },
+    {
+      id: "gust",
+      label: "GUST RELEASE",
+      sub: "PULL & SNAP",
+      color: "#e75c54",
+      dark: "#a4332d",
+      x: 918,
+      y: 650,
+      w: 146,
+      kind: "pull",
+      getNorm: () => gustPull,
+      setNorm: (t) => {
+        gustPull = clamp(t, 0, 1);
+      },
+      readout: () => (gustPull > 0.2 ? "CHARGING!" : "RELEASE"),
+    },
+  ];
+
   // Hit zones for interactive education
   const PARTS = [
     { id: "strips", x: 118, y: 125, w: 196, h: 455, anchor: { x: 215, y: 205 }, label: "Metallic Wind Strips", stage: "STAGE 1 • CAPTURE", color: "#1e9be6" },
@@ -170,7 +248,7 @@
     { id: "pump", x: 760, y: 268, w: 92, h: 218, anchor: { x: 805, y: 280 }, label: "Piston Pump", stage: "STAGE 3 • LIFTING", color: "#0e9aa7" },
     { id: "upperTank", x: 872, y: 178, w: 200, h: 170, anchor: { x: 972, y: 168 }, label: "Upper Water Tank", stage: "STAGE 4 • STORAGE", color: "#0e9aa7" },
     { id: "turbine", x: 1050, y: 342, w: 132, h: 140, anchor: { x: 1126, y: 330 }, label: "Hydro Turbine", stage: "STAGE 5 • OUTPUT", color: "#19a974" },
-    { id: "lowerTank", x: 774, y: 472, w: 416, h: 120, anchor: { x: 972, y: 604 }, label: "Lower Basin", stage: "CLOSED LOOP", color: "#19a974" },
+    { id: "lowerTank", x: 774, y: 472, w: 416, h: 120, anchor: { x: 972, y: 578 }, label: "Lower Basin", stage: "CLOSED LOOP", color: "#19a974" },
   ];
 
   // Educational metadata for Inspector Card
@@ -439,12 +517,15 @@
     canvas.height = Math.round(viewH * dpr);
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
 
-    // Reserve breathing room for top header and bottom dock
-    const usableW = viewW - 24;
-    const usableH = viewH - 135;
-    stageScale = Math.min(usableW / STAGE_W, usableH / STAGE_H, 1.35);
+    // Reserve breathing room for top header and bottom dock, adapting gracefully to mobile
+    const padX = viewW < 640 ? 8 : 24;
+    const padTop = viewW < 640 ? 94 : 64;
+    const padBottom = viewW < 640 ? 116 : 82;
+    const usableW = Math.max(220, viewW - padX * 2);
+    const usableH = Math.max(220, viewH - padTop - padBottom);
+    stageScale = Math.min(usableW / STAGE_W, usableH / STAGE_H, 1.38);
     stageX = (viewW - STAGE_W * stageScale) * 0.5;
-    stageY = Math.max(54, (viewH - STAGE_H * stageScale) * 0.48);
+    stageY = padTop + (usableH - STAGE_H * stageScale) * 0.45;
   }
 
   function screenToStage(cx, cy) {
@@ -462,6 +543,20 @@
       }
     }
     return null;
+  }
+
+  function findLeverAt(sx, sy) {
+    for (const lv of LEVERS) {
+      if (sx >= lv.x - 22 && sx <= lv.x + lv.w + 22 && sy >= lv.y - 36 && sy <= lv.y + 38) {
+        return lv;
+      }
+    }
+    return null;
+  }
+
+  function updateLeverFromPoint(lv, sx) {
+    const t = clamp((sx - lv.x) / lv.w, 0, 1);
+    lv.setNorm(t);
   }
 
   function openInspector(partId) {
@@ -491,9 +586,12 @@
   function update(dt) {
     elapsed += dt;
 
-    // Gust decay
+    // Gust decay & spring lever snap-back
     if (gustBoost > 0) {
       gustBoost = Math.max(0, gustBoost - dt * 2.8);
+    }
+    if (activeLever !== "gust" && gustPull > 0) {
+      gustPull = Math.max(0, gustPull - dt * 5.2);
     }
 
     // Wind calculation
@@ -516,11 +614,11 @@
     powerStripsW = powerWindW * 0.56;
     powerGearsW = powerStripsW * 0.84;
 
-    // Target gear angular speed from wind
-    const targetGearOmega = (windSpeed / 20) * 3.1 * windDir;
+    // Target gear angular speed from wind & clutch ratio
+    const targetGearOmega = (windSpeed / 20) * 3.1 * windDir * gearClutch;
     gearOmega += (targetGearOmega - gearOmega) * Math.min(1, dt * 2.4);
 
-    rotorAngle += gearOmega * 1.65 * dt;
+    rotorAngle += (windSpeed / 20) * 5.1 * windDir * dt;
     mainGearAngle += gearOmega * dt;
     beltPhase += gearOmega * 42 * dt;
     flowPhase += dt * (0.65 + (windSpeed / 20) * 1.8);
@@ -537,12 +635,12 @@
       upperSloshVel += Math.sin(mainGearAngle * -1.5) * 0.25 * dt;
     }
 
-    // Upper tank spillway cascade
+    // Upper tank spillway cascade (modulated smoothly by Spillway Valve Lever)
     const spillwayThreshold = 0.22;
     let cascadeRate = 0;
-    if (valveOpen && upperLevel > spillwayThreshold) {
+    if (valveOpen && valveAmount > 0.05 && upperLevel > spillwayThreshold) {
       const headFactor = (upperLevel - spillwayThreshold) / (1 - spillwayThreshold);
-      cascadeRate = (0.015 + headFactor * 0.095) * diffCfg.drainMul;
+      cascadeRate = (0.015 + headFactor * 0.095) * diffCfg.drainMul * valveAmount;
     }
     const actualDrain = Math.min(cascadeRate * dt, Math.max(0, upperLevel - spillwayThreshold));
     if (actualDrain > 0) {
@@ -1384,18 +1482,28 @@
     ctx.lineTo(spoutX + 38, spoutY + 14);
     ctx.stroke();
 
-    // Valve wheel marker
-    ctx.fillStyle = valveOpen ? "#19a974" : "#e75c54";
+    // Valve wheel marker rotated by valveAmount
+    ctx.save();
+    ctx.translate(spoutX + 18, spoutY - 8);
+    ctx.rotate((1 - valveAmount) * Math.PI * 1.5);
+    ctx.fillStyle = valveAmount > 0.05 ? "#19a974" : "#e75c54";
     ctx.strokeStyle = "#2b4a5e";
     ctx.lineWidth = 2.2;
     ctx.beginPath();
-    ctx.arc(spoutX + 18, spoutY - 8, 10, 0, Math.PI * 2);
+    ctx.arc(0, 0, 10, 0, Math.PI * 2);
     ctx.fill();
     ctx.stroke();
+    ctx.strokeStyle = "#ffffff";
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.moveTo(-6, 0);
+    ctx.lineTo(6, 0);
+    ctx.stroke();
+    ctx.restore();
     ctx.restore();
 
     // Falling water stream curtain behind/over wheel
-    if (valveOpen && upperLevel > 0.23) {
+    if (valveOpen && valveAmount > 0.05 && upperLevel > 0.23) {
       const flowThick = 6 + clamp(cascadeFlowLpm / 80, 0, 1) * 14;
       const streamGrad = ctx.createLinearGradient(0, spoutY + 12, 0, LOWER_TANK.y + 40);
       streamGrad.addColorStop(0, "rgba(77, 224, 232, 0.88)");
@@ -1572,6 +1680,165 @@
     ctx.restore();
   }
 
+  function drawControlConsole() {
+    const { x, y, w, h } = CONSOLE_BOX;
+
+    ctx.save();
+    // Subtle brass linkage conduits from console levers up to sculpture bases
+    ctx.strokeStyle = "rgba(43, 74, 94, 0.26)";
+    ctx.lineWidth = 2.5;
+    ctx.setLineDash([4, 4]);
+    const links = [
+      [LEVERS[0].x + LEVERS[0].w * 0.5, y, TOWER_X, FLOOR_Y],
+      [LEVERS[1].x + LEVERS[1].w * 0.5, y, 545, FLOOR_Y],
+      [LEVERS[2].x + LEVERS[2].w * 0.5, y, 972, FLOOR_Y],
+      [LEVERS[3].x + LEVERS[3].w * 0.5, y, TOWER_X + 35, FLOOR_Y],
+    ];
+    for (const [x1, y1, x2, y2] of links) {
+      ctx.beginPath();
+      ctx.moveTo(x1, y1);
+      ctx.lineTo(x2, y2);
+      ctx.stroke();
+    }
+    ctx.setLineDash([]);
+
+    // Console chassis
+    const cGrad = ctx.createLinearGradient(0, y, 0, y + h);
+    cGrad.addColorStop(0, "#2f4e63");
+    cGrad.addColorStop(1, "#1e3444");
+    ctx.fillStyle = cGrad;
+    ctx.shadowColor = "rgba(17, 45, 68, 0.26)";
+    ctx.shadowBlur = 16;
+    ctx.shadowOffsetY = 6;
+    ctx.beginPath();
+    ctx.roundRect(x, y, w, h, 18);
+    ctx.fill();
+    ctx.shadowColor = "transparent";
+
+    // Brass rim trim & corner rivets
+    ctx.strokeStyle = "#d9a441";
+    ctx.lineWidth = 2.5;
+    ctx.beginPath();
+    ctx.roundRect(x + 2, y + 2, w - 4, h - 4, 16);
+    ctx.stroke();
+
+    const rivets = [
+      [x + 16, y + 16],
+      [x + w - 16, y + 16],
+      [x + 16, y + h - 16],
+      [x + w - 16, y + h - 16],
+    ];
+    ctx.fillStyle = "#ffdf8c";
+    for (const [rx, ry] of rivets) {
+      ctx.beginPath();
+      ctx.arc(rx, ry, 3.2, 0, Math.PI * 2);
+      ctx.fill();
+    }
+
+    // Left vertical tag badge
+    ctx.save();
+    ctx.fillStyle = "rgba(255, 223, 140, 0.88)";
+    ctx.font = "900 9.5px ui-monospace, Consolas, monospace";
+    ctx.textAlign = "center";
+    ctx.translate(x + 30, y + h * 0.5);
+    ctx.rotate(-Math.PI / 2);
+    ctx.fillText("LEVERS", 0, 0);
+    ctx.restore();
+
+    // Draw each interactive lever
+    for (const lv of LEVERS) {
+      const norm = lv.getNorm();
+      const handleX = lv.x + norm * lv.w;
+      const isHot = hoveredLever === lv.id || activeLever === lv.id;
+
+      // Label row above track
+      ctx.fillStyle = "#dcebf5";
+      ctx.font = "800 10.5px ui-sans-serif, system-ui, sans-serif";
+      ctx.textAlign = "left";
+      ctx.textBaseline = "middle";
+      ctx.fillText(lv.label, lv.x, y + 21);
+
+      ctx.fillStyle = isHot ? "#ffdf8c" : "#8ed8e8";
+      ctx.font = "800 10.5px ui-monospace, Consolas, monospace";
+      ctx.textAlign = "right";
+      ctx.fillText(lv.readout(), lv.x + lv.w, y + 21);
+
+      // Recessed lever slot track
+      ctx.fillStyle = "#12212c";
+      ctx.beginPath();
+      ctx.roundRect(lv.x - 4, lv.y - 7, lv.w + 8, 14, 999);
+      ctx.fill();
+
+      // Active fill bar inside slot
+      ctx.fillStyle = lv.color;
+      ctx.beginPath();
+      ctx.roundRect(lv.x - 1, lv.y - 4.5, Math.max(8, norm * lv.w + 2), 9, 999);
+      ctx.fill();
+
+      // Notch ticks below track
+      ctx.strokeStyle = "rgba(255, 255, 255, 0.28)";
+      ctx.lineWidth = 1.6;
+      const ticks = lv.id === "clutch" ? 2 : 4;
+      for (let i = 0; i <= ticks; i++) {
+        const tx = lv.x + (lv.w * i) / ticks;
+        ctx.beginPath();
+        ctx.moveTo(tx, lv.y + 11);
+        ctx.lineTo(tx, lv.y + 17);
+        ctx.stroke();
+      }
+
+      // Lever sub-caption
+      ctx.fillStyle = "rgba(220, 235, 245, 0.6)";
+      ctx.font = "700 9px ui-monospace, Consolas, monospace";
+      ctx.textAlign = "center";
+      ctx.fillText(lv.sub, lv.x + lv.w * 0.5, y + h - 13);
+
+      // Physical brushed-metal lever handle knob
+      ctx.save();
+      ctx.translate(handleX, lv.y);
+      const tilt = (norm - 0.5) * 0.28;
+      ctx.rotate(tilt);
+
+      // Lever stem shadow & shaft
+      ctx.fillStyle = "#cfdbe4";
+      ctx.strokeStyle = "#12212c";
+      ctx.lineWidth = 1.8;
+      ctx.beginPath();
+      ctx.roundRect(-5, -22, 10, 26, 4);
+      ctx.fill();
+      ctx.stroke();
+
+      // T-bar colorful enamel grip
+      if (isHot) {
+        ctx.shadowColor = lv.color;
+        ctx.shadowBlur = 14;
+      }
+      ctx.fillStyle = lv.color;
+      ctx.strokeStyle = "#ffffff";
+      ctx.lineWidth = isHot ? 2.5 : 1.8;
+      ctx.beginPath();
+      ctx.roundRect(-14, -27, 28, 16, 7);
+      ctx.fill();
+      ctx.stroke();
+
+      // Grip ridges
+      ctx.shadowBlur = 0;
+      ctx.strokeStyle = lv.dark;
+      ctx.lineWidth = 1.8;
+      ctx.beginPath();
+      ctx.moveTo(-5, -22);
+      ctx.lineTo(-5, -16);
+      ctx.moveTo(0, -22);
+      ctx.lineTo(0, -16);
+      ctx.moveTo(5, -22);
+      ctx.lineTo(5, -16);
+      ctx.stroke();
+      ctx.restore();
+    }
+
+    ctx.restore();
+  }
+
   function render() {
     drawSkyAndBackdrop();
 
@@ -1589,6 +1856,7 @@
     drawTank(UPPER_TANK, upperLevel, upperSlosh, upperBubbles, "UPPER");
     drawTank(LOWER_TANK, lowerLevel, lowerSlosh, lowerBubbles, "BASIN");
     drawSpillwayAndTurbine();
+    drawControlConsole();
     drawEnergyFlowOverlay();
     drawEducationalLabels();
 
@@ -1675,8 +1943,14 @@
   });
 
   btnValve.addEventListener("click", () => {
-    valveOpen = !valveOpen;
-    syncToggleBtn(btnValve, valveOpen, `Spillway: ${valveOpen ? "Open" : "Closed"}`);
+    if (valveOpen && valveAmount > 0.05) {
+      valveOpen = false;
+      valveAmount = 0;
+    } else {
+      valveOpen = true;
+      valveAmount = 1;
+    }
+    syncToggleBtn(btnValve, valveOpen, `Spillway: ${valveOpen ? "100%" : "Closed"}`);
   });
 
   btnFlow.addEventListener("click", () => {
@@ -1714,20 +1988,83 @@
     inspCard.classList.add("hidden");
   });
 
-  canvas.addEventListener("mousemove", (e) => {
+  // Unified pointer events so levers drag smoothly with mouse, touch, or stylus
+  let pointerMovedDuringDrag = false;
+
+  canvas.addEventListener("pointerdown", (e) => {
+    if (menuOpen) return;
     const pt = screenToStage(e.clientX, e.clientY);
-    hoveredPart = findPartAt(pt.x, pt.y);
-    canvas.classList.toggle("clickable", Boolean(hoveredPart));
+    const lv = findLeverAt(pt.x, pt.y);
+    if (lv) {
+      activeLever = lv.id;
+      pointerMovedDuringDrag = true;
+      updateLeverFromPoint(lv, pt.x);
+      canvas.classList.add("grabbing");
+      if (canvas.setPointerCapture) {
+        try { canvas.setPointerCapture(e.pointerId); } catch {}
+      }
+      if (!muted) audio.enable();
+      e.preventDefault();
+      return;
+    }
+    pointerMovedDuringDrag = false;
   });
 
-  canvas.addEventListener("mouseleave", () => {
-    hoveredPart = null;
-    canvas.classList.remove("clickable");
+  canvas.addEventListener("pointermove", (e) => {
+    const pt = screenToStage(e.clientX, e.clientY);
+    if (activeLever) {
+      const lv = LEVERS.find((item) => item.id === activeLever);
+      if (lv) updateLeverFromPoint(lv, pt.x);
+      return;
+    }
+    const lv = findLeverAt(pt.x, pt.y);
+    hoveredLever = lv ? lv.id : null;
+    if (lv) {
+      hoveredPart = null;
+      canvas.classList.add("grabbable");
+      canvas.classList.remove("clickable");
+    } else {
+      hoveredPart = findPartAt(pt.x, pt.y);
+      canvas.classList.remove("grabbable");
+      canvas.classList.toggle("clickable", Boolean(hoveredPart));
+    }
+  });
+
+  function releaseLever(e) {
+    if (!activeLever) return;
+    if (activeLever === "gust") {
+      // Pull & snap launches a gust boost scaled by how far the lever was pulled!
+      const boost = Math.max(5.5, gustPull * 11.5);
+      gustBoost = Math.min(14, gustBoost + boost);
+      audio.enable();
+      audio.chime(0.8 + gustPull * 0.6);
+    }
+    activeLever = null;
+    canvas.classList.remove("grabbing");
+    if (e && canvas.releasePointerCapture) {
+      try { canvas.releasePointerCapture(e.pointerId); } catch {}
+    }
+  }
+
+  canvas.addEventListener("pointerup", releaseLever);
+  canvas.addEventListener("pointercancel", releaseLever);
+
+  canvas.addEventListener("pointerleave", () => {
+    if (!activeLever) {
+      hoveredLever = null;
+      hoveredPart = null;
+      canvas.classList.remove("clickable", "grabbable");
+    }
   });
 
   canvas.addEventListener("click", (e) => {
     if (menuOpen) return;
+    if (pointerMovedDuringDrag) {
+      pointerMovedDuringDrag = false;
+      return;
+    }
     const pt = screenToStage(e.clientX, e.clientY);
+    if (findLeverAt(pt.x, pt.y)) return;
     const hit = findPartAt(pt.x, pt.y);
     if (hit) {
       openInspector(hit);
