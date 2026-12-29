@@ -262,6 +262,9 @@
   let turbineAngle = 0;
   let turbineOmega = 0;
   let gearOmega = 0; // rad/s of main 24T gear
+  let anemometerAngle = 0;
+  let sunburstAngle = 0;
+  let escapementAngle = 0;
 
   // Water reservoirs (0..1 normalized fill)
   let upperLevel = 0.46;
@@ -399,7 +402,7 @@
   // Hit zones for interactive education
   const PARTS = [
     { id: "strips", x: 118, y: 125, w: 196, h: 455, anchor: { x: 215, y: 205 }, label: "Metallic Wind Strips", stage: "STAGE 1 • CAPTURE", color: "#1e9be6" },
-    { id: "gears", x: 356, y: 318, w: 416, h: 204, anchor: { x: 552, y: 326 }, label: "Gear Train (24:12:28:16)", stage: "STAGE 2 • TORQUE", color: "#d16838" },
+    { id: "gears", x: 356, y: 318, w: 416, h: 204, anchor: { x: 604, y: 334 }, label: "Gear Train (24:12:28:16)", stage: "STAGE 2 • TORQUE", color: "#d16838" },
     { id: "pump", x: 760, y: 268, w: 92, h: 218, anchor: { x: 805, y: 280 }, label: "Piston Pump", stage: "STAGE 3 • LIFTING", color: "#0e9aa7" },
     { id: "upperTank", x: 872, y: 178, w: 200, h: 170, anchor: { x: 972, y: 168 }, label: "Upper Water Tank", stage: "STAGE 4 • STORAGE", color: "#0e9aa7" },
     { id: "turbine", x: 1050, y: 342, w: 132, h: 140, anchor: { x: 1126, y: 330 }, label: "Hydro Turbine", stage: "STAGE 5 • OUTPUT", color: "#19a974" },
@@ -426,13 +429,17 @@
       badgeBg: "#ffeede",
       badgeColor: "#b85424",
       title: "Compound Gear Train",
-      desc: "Interlocking brass, copper, teal, and steel gears transfer spin from the wind tower to the water pump. Each meshed pair reverses direction and adjusts speed vs. torque.",
+      desc: "Interlocking brass, copper, teal, and steel gears transfer spin from the wind tower to the pump, counter-rotating sunburst sculpture, and escapement wing. Every meshed pair reverses direction.",
       formula: "ω₂ = −ω₁ × (Teeth₁ / Teeth₂)",
-      stat1Label: "DRIVE / PINION",
-      stat1Fn: () => `${Math.round(Math.abs((gearOmega * 60) / (Math.PI * 2)))} / ${Math.round(Math.abs((gearOmega * 2 * 60) / (Math.PI * 2)))} RPM`,
+      stat1Label: "24T / 12T / 28T / 16T",
+      stat1Fn: () => {
+        const rpm1 = Math.round(Math.abs((gearOmega * 60) / (Math.PI * 2)));
+        const dir = gearOmega >= 0 ? "↻" : "↺";
+        return `${dir}${rpm1} / ${rpm1 * 2} / ${Math.round(rpm1 * (24 / 28))} / ${Math.round(rpm1 * (24 / 16))} RPM`;
+      },
       stat2Label: "GEAR POWER",
       stat2Fn: () => `${Math.round(powerGearsW)} W`,
-      fact: "Fun fact: The 24T brass gear spins the 12T copper pinion at 2× speed, while the 28T teal gear slows down to gain extra pushing torque!",
+      fact: "Fun fact: The 12T copper pinion also drives the vertical bevel shaft powering the counter-rotating kinetic sunburst above!",
     },
     pump: {
       stage: "STAGE 3 • CRANK & PISTON PUMP",
@@ -866,7 +873,10 @@
     gearOmega += (targetGearOmega - gearOmega) * Math.min(1, dt * 2.4);
 
     rotorAngle += (windSpeed / 20) * 5.1 * windDir * dt;
+    anemometerAngle += (windSpeed / 20) * 7.8 * windDir * dt;
     mainGearAngle += gearOmega * dt;
+    sunburstAngle += gearOmega * 1.35 * dt;
+    escapementAngle = Math.sin(mainGearAngle * 2) * 0.42;
     beltPhase += gearOmega * 42 * dt;
     flowPhase += dt * (0.65 + (windSpeed / 20) * 1.8);
 
@@ -1610,10 +1620,213 @@
     ctx.lineTo(radius * 0.72, 0);
     ctx.stroke();
 
+    // Subtle curved direction arrow showing live CW/CCW spin!
+    if (Math.abs(gearOmega) > 0.12 && radius >= 40) {
+      const spinDir = Math.sign(gearOmega * gear.ratio);
+      ctx.strokeStyle = "rgba(255, 255, 255, 0.85)";
+      ctx.lineWidth = 2;
+      const ar = radius * 0.42;
+      ctx.beginPath();
+      ctx.arc(0, 0, ar, -0.9, 0.6);
+      ctx.stroke();
+      const tipA = spinDir >= 0 ? 0.6 : -0.9;
+      const tx = Math.cos(tipA) * ar;
+      const ty = Math.sin(tipA) * ar;
+      ctx.fillStyle = "rgba(255, 255, 255, 0.9)";
+      ctx.beginPath();
+      ctx.arc(tx, ty, 3, 0, Math.PI * 2);
+      ctx.fill();
+    }
+
+    ctx.restore();
+  }
+
+  function drawWindDrivenSculptures() {
+    // Vertical bevel shaft driven by 12T Copper Pinion (525, 373) up to the Sunburst Sculpture (525, 224)
+    const sx = 525;
+    const sunY = 232;
+    const cupY = 172;
+
+    ctx.save();
+    // Vertical steel support & spinning drive shaft
+    ctx.strokeStyle = "#2b4a5e";
+    ctx.lineWidth = 8;
+    ctx.lineCap = "round";
+    ctx.beginPath();
+    ctx.moveTo(sx, 373);
+    ctx.lineTo(sx, cupY);
+    ctx.stroke();
+
+    // Animated diagonal bevel-twist highlight stripes showing shaft spin
+    ctx.strokeStyle = "#ffdf8c";
+    ctx.lineWidth = 2.6;
+    ctx.setLineDash([7, 9]);
+    ctx.lineDashOffset = -mainGearAngle * 28;
+    ctx.beginPath();
+    ctx.moveTo(sx, 366);
+    ctx.lineTo(sx, cupY + 12);
+    ctx.stroke();
+    ctx.setLineDash([]);
+
+    // Small bevel collar coupling above 12T Copper Pinion
+    ctx.fillStyle = "#d87344";
+    ctx.strokeStyle = "#2b4a5e";
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.roundRect(sx - 13, 326, 26, 12, 4);
+    ctx.fill();
+    ctx.stroke();
+
+    // === Twin Counter-Rotating Kinetic Sunburst Rings ===
+    // Outer ring (12 curved petal blades rotating CCW/CW)
+    ctx.save();
+    ctx.translate(sx, sunY);
+    ctx.rotate(sunburstAngle);
+    for (let i = 0; i < 12; i++) {
+      ctx.rotate((Math.PI * 2) / 12);
+      ctx.fillStyle = i % 2 === 0 ? "#19a1ad" : "#ffcf5c";
+      ctx.strokeStyle = "rgba(23, 48, 66, 0.35)";
+      ctx.lineWidth = 1.2;
+      ctx.beginPath();
+      ctx.moveTo(18, -3);
+      ctx.quadraticCurveTo(44, -12, 58, 0);
+      ctx.quadraticCurveTo(40, 8, 18, 3);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+    }
+    ctx.restore();
+
+    // Inner counter-rotating brushed copper/rose star ring
+    ctx.save();
+    ctx.translate(sx, sunY);
+    ctx.rotate(-sunburstAngle * 1.45);
+    for (let i = 0; i < 8; i++) {
+      ctx.rotate((Math.PI * 2) / 8);
+      ctx.fillStyle = i % 2 === 0 ? "#e07a5f" : "#dcebf7";
+      ctx.strokeStyle = "#2b4a5e";
+      ctx.lineWidth = 1.2;
+      ctx.beginPath();
+      ctx.moveTo(0, -5);
+      ctx.lineTo(36, 0);
+      ctx.lineTo(0, 5);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+    }
+    ctx.fillStyle = "#2b4a5e";
+    ctx.beginPath();
+    ctx.arc(0, 0, 12, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = "#ffdf8c";
+    ctx.beginPath();
+    ctx.arc(0, 0, 5.5, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
+
+    // === Top 3-Cup Rotating Anemometer ===
+    ctx.save();
+    ctx.translate(sx, cupY);
+    const armLen = 30;
+    const cupColors = ["#e75c54", "#1e9be6", "#f5a623"];
+    for (let i = 0; i < 3; i++) {
+      const a = anemometerAngle + (i * Math.PI * 2) / 3;
+      const cx = Math.cos(a) * armLen;
+      const cy = Math.sin(a) * 6.5; // foreshortened 3D orbit perspective!
+      ctx.strokeStyle = "#2b4a5e";
+      ctx.lineWidth = 2.6;
+      ctx.beginPath();
+      ctx.moveTo(0, 0);
+      ctx.lineTo(cx, cy);
+      ctx.stroke();
+
+      ctx.fillStyle = cupColors[i];
+      ctx.strokeStyle = "#2b4a5e";
+      ctx.lineWidth = 1.8;
+      ctx.beginPath();
+      ctx.arc(cx, cy, 8, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+    }
+    ctx.fillStyle = "#2b4a5e";
+    ctx.beginPath();
+    ctx.arc(0, 0, 5.5, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
+
+    // === Oscillating Kinetic Wing / Escapement Rocker driven by 24T Brass Gear ===
+    const g1 = GEARS[0];
+    const wingX = g1.x - 16;
+    const wingY = 294;
+    ctx.strokeStyle = "#2b4a5e";
+    ctx.lineWidth = 4;
+    ctx.beginPath();
+    ctx.moveTo(g1.x, g1.y);
+    ctx.lineTo(wingX, wingY);
+    ctx.stroke();
+
+    // Pushrod linkage from brass gear rim to rocking wing
+    const pin1X = g1.x + Math.cos(mainGearAngle) * 34;
+    const pin1Y = g1.y + Math.sin(mainGearAngle) * 34;
+    const rockerEndX = wingX + Math.cos(escapementAngle) * 28;
+    const rockerEndY = wingY + Math.sin(escapementAngle) * 28;
+    ctx.strokeStyle = "#b57414";
+    ctx.lineWidth = 3;
+    ctx.beginPath();
+    ctx.moveTo(pin1X, pin1Y);
+    ctx.lineTo(rockerEndX, rockerEndY);
+    ctx.stroke();
+
+    // Balanced gull-wing kinetic arm
+    ctx.save();
+    ctx.translate(wingX, wingY);
+    ctx.rotate(escapementAngle);
+    ctx.fillStyle = "#4ecdc4";
+    ctx.strokeStyle = "#2b4a5e";
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.moveTo(-46, -4);
+    ctx.quadraticCurveTo(-18, -18, 0, -4);
+    ctx.quadraticCurveTo(18, -18, 46, -4);
+    ctx.quadraticCurveTo(18, 6, 0, 5);
+    ctx.quadraticCurveTo(-18, 6, -46, -4);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+    ctx.fillStyle = "#ffcf5c";
+    ctx.beginPath();
+    ctx.arc(0, 0, 5, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
+
+    // Gear meshing ratio pill callouts when Labels overlay is active
+    if (showLabels) {
+      const ratios = [
+        { x: 482, y: 392, text: "2:1" },
+        { x: 562, y: 406, text: "3:7" },
+        { x: 668, y: 432, text: "7:4" },
+      ];
+      ctx.font = "900 9px ui-monospace, Consolas, monospace";
+      ctx.textAlign = "center";
+      ctx.textBaseline = "middle";
+      for (const r of ratios) {
+        ctx.fillStyle = "rgba(255, 255, 255, 0.92)";
+        ctx.strokeStyle = "#d16838";
+        ctx.lineWidth = 1.4;
+        ctx.beginPath();
+        ctx.roundRect(r.x - 16, r.y - 8, 32, 16, 999);
+        ctx.fill();
+        ctx.stroke();
+        ctx.fillStyle = "#8a3e1b";
+        ctx.fillText(r.text, r.x, r.y + 0.5);
+      }
+    }
+
     ctx.restore();
   }
 
   function drawGearTrainAndPump() {
+    drawWindDrivenSculptures();
     for (const g of GEARS) {
       drawGear(g, mainGearAngle * g.ratio);
     }
