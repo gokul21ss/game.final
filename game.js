@@ -1,272 +1,254 @@
 (() => {
   "use strict";
 
-  const STORAGE_KEY = "solar_drift_best_score_v1";
-
-  const canvas = document.getElementById("game-canvas");
+  const canvas = document.getElementById("scene-canvas");
   const ctx = canvas.getContext("2d");
 
-  // UI elements
-  const hudEl = document.getElementById("hud");
-  const hudBottomEl = document.getElementById("hud-bottom");
-  const scoreValueEl = document.getElementById("score-value");
-  const bestValueEl = document.getElementById("best-value");
-  const startBestValueEl = document.getElementById("start-best-value");
-  const comboBadgeEl = document.getElementById("combo-badge");
-  const comboTextEl = document.getElementById("combo-text");
-  const comboFillEl = document.getElementById("combo-fill");
-  const waveValueEl = document.getElementById("wave-value");
-  const livesPipsEl = document.getElementById("lives-pips");
-  const dashFillEl = document.getElementById("dash-fill");
-  const powerupStripEl = document.getElementById("powerup-strip");
+  // UI refs
+  const windSlider = document.getElementById("wind-slider");
+  const windLabelVal = document.getElementById("wind-label-val");
+  const metricWind = document.getElementById("metric-wind");
+  const metricRpm = document.getElementById("metric-rpm");
+  const metricLevel = document.getElementById("metric-level");
+  const metricPower = document.getElementById("metric-power");
 
-  const waveBannerEl = document.getElementById("wave-banner");
-  const waveBannerTitleEl = document.getElementById("wave-banner-title");
-  const waveBannerSubEl = document.getElementById("wave-banner-sub");
+  const barWind = document.getElementById("bar-wind");
+  const barStrips = document.getElementById("bar-strips");
+  const barGears = document.getElementById("bar-gears");
+  const barWater = document.getElementById("bar-water");
+  const barOut = document.getElementById("bar-out");
+  const valWindW = document.getElementById("val-wind-w");
+  const valStripsW = document.getElementById("val-strips-w");
+  const valGearsW = document.getElementById("val-gears-w");
+  const valWaterJ = document.getElementById("val-water-j");
+  const valOutW = document.getElementById("val-out-w");
 
-  const overlayStartEl = document.getElementById("overlay-start");
-  const overlayPauseEl = document.getElementById("overlay-pause");
-  const overlayGameOverEl = document.getElementById("overlay-gameover");
-
-  const finalScoreEl = document.getElementById("final-score");
-  const finalBestEl = document.getElementById("final-best");
-  const finalWaveEl = document.getElementById("final-wave");
-  const finalKillsEl = document.getElementById("final-kills");
-  const finalComboEl = document.getElementById("final-combo");
-  const newBestPillEl = document.getElementById("new-best-pill");
-
-  const btnStart = document.getElementById("btn-start");
-  const btnResume = document.getElementById("btn-resume");
-  const btnRestart = document.getElementById("btn-restart");
-  const btnRestartPause = document.getElementById("btn-restart-pause");
-  const btnPause = document.getElementById("btn-pause");
+  const btnGust = document.getElementById("btn-gust");
+  const btnDir = document.getElementById("btn-dir");
+  const btnValve = document.getElementById("btn-valve");
+  const btnFlow = document.getElementById("btn-flow");
+  const btnLabels = document.getElementById("btn-labels");
   const btnMute = document.getElementById("btn-mute");
-  const btnAutoFire = document.getElementById("btn-autofire");
+  const btnPause = document.getElementById("btn-pause");
   const iconSoundOn = document.getElementById("icon-sound-on");
   const iconSoundOff = document.getElementById("icon-sound-off");
+  const iconPause = document.getElementById("icon-pause");
+  const iconPlay = document.getElementById("icon-play");
 
-  // Viewport
-  let width = 1280;
-  let height = 720;
+  const inspCard = document.getElementById("inspector-card");
+  const inspStage = document.getElementById("insp-stage");
+  const inspTitle = document.getElementById("insp-title");
+  const inspDesc = document.getElementById("insp-desc");
+  const inspFormula = document.getElementById("insp-formula");
+  const inspStat1Label = document.getElementById("insp-stat-1-label");
+  const inspStat1Val = document.getElementById("insp-stat-1-val");
+  const inspStat2Label = document.getElementById("insp-stat-2-label");
+  const inspStat2Val = document.getElementById("insp-stat-2-val");
+  const inspFact = document.getElementById("insp-fact");
+  const btnCloseInsp = document.getElementById("btn-close-insp");
+
+  // Logical stage size (keeps full sculpture harmoniously framed on any screen)
+  const STAGE_W = 1280;
+  const STAGE_H = 720;
+  const FLOOR_Y = 588;
+
+  let viewW = 1280;
+  let viewH = 720;
   let dpr = 1;
+  let stageScale = 1;
+  let stageX = 0;
+  let stageY = 0;
 
-  // Game state
-  const STATE = {
-    MENU: "menu",
-    PLAYING: "playing",
-    PAUSED: "paused",
-    GAMEOVER: "gameover",
-  };
+  // Simulation state
+  let paused = false;
+  let showFlow = true;
+  let showLabels = true;
+  let valveOpen = true;
+  let muted = true; // Starts muted cleanly; user clicks speaker to hear wind/chimes/water
+  let windMode = 0; // 0: Auto, 1: L->R, 2: R->L
+  const WIND_MODES = ["Auto", "L → R", "R → L"];
 
-  let gameState = STATE.MENU;
-  let rafId = null;
-  let lastTime = 0;
+  let baseWindSpeed = 8.5; // m/s slider value
+  let gustBoost = 0;
+  let windSpeed = 8.5; // effective magnitude m/s
+  let windDir = 1; // +1 right, -1 left
   let elapsed = 0;
-  let hitstop = 0;
+  let lastTime = 0;
 
-  let score = 0;
-  let bestScore = loadBestScore();
-  let wave = 1;
-  let kills = 0;
-  let combo = 1;
-  let maxCombo = 1;
-  let comboTimer = 0;
-  const COMBO_DURATION = 3.2;
+  // Mechanical kinematics
+  let rotorAngle = 0;
+  let mainGearAngle = 0;
+  let beltPhase = 0;
+  let flowPhase = 0;
+  let turbineAngle = 0;
+  let turbineOmega = 0;
+  let gearOmega = 0; // rad/s of main 24T gear
 
-  let waveRemainingToSpawn = 0;
-  let waveSpawnTimer = 0;
-  let waveIntermission = 0;
-  let autoFire = true;
-  let muted = false;
+  // Water reservoirs (0..1 normalized fill)
+  let upperLevel = 0.46;
+  let lowerLevel = 0.62;
+  let pumpFlowLpm = 0;
+  let cascadeFlowLpm = 0;
+  let upperSlosh = 0;
+  let upperSloshVel = 0;
+  let lowerSlosh = 0;
+  let lowerSloshVel = 0;
 
-  // Screen shake
-  let shakeMag = 0;
-  let shakeX = 0;
-  let shakeY = 0;
-  let flashAlpha = 0;
-  let flashColor = "#4ef2ff";
+  // Power metrics
+  let powerWindW = 0;
+  let powerStripsW = 0;
+  let powerGearsW = 0;
+  let energyStoredJ = 0;
+  let powerOutW = 0;
 
-  // Input state
-  const keys = new Set();
-  const pointer = {
-    x: 640,
-    y: 360,
-    active: false,
-    down: false,
-    moved: false,
-    touchId: null,
+  // Interactive hover/selection
+  let hoveredPart = null;
+  let selectedPart = null;
+
+  // Scene coordinates for mechanical precision
+  const TOWER_X = 215;
+  const ROTOR_Y = 232;
+
+  const GEARS = [
+    { id: "g1", x: 430, y: 412, teeth: 24, radius: 66, ratio: 1, color: "#e8a838", rim: "#b57414", hub: "#334d63", label: "24T Brass" },
+    { id: "g2", x: 525, y: 373, teeth: 12, radius: 33, ratio: -2, color: "#d87344", rim: "#97431f", hub: "#334d63", label: "12T Copper" },
+    { id: "g3", x: 604, y: 436, teeth: 28, radius: 74, ratio: 24 / 28, color: "#19a1ad", rim: "#0c6d78", hub: "#243b4a", label: "28T Teal" },
+    { id: "g4", x: 720, y: 428, teeth: 16, radius: 44, ratio: -24 / 16, color: "#8fa8bc", rim: "#5b7488", hub: "#2a3e50", label: "16T Steel" },
+  ];
+
+  // Crank on Gear 4 drives Pump Piston vertically
+  const CRANK_RADIUS = 22;
+  const PUMP_X = 805;
+  const PUMP_TOP_Y = 305;
+  const PUMP_BOT_Y = 448;
+
+  const UPPER_TANK = { x: 878, y: 184, w: 188, h: 158, capacityL: 120 };
+  const LOWER_TANK = { x: 780, y: 478, w: 404, h: 108, capacityL: 240 };
+  const TURBINE = { x: 1112, y: 412, r: 58, paddles: 8 };
+
+  // Hit zones for interactive education
+  const PARTS = [
+    { id: "strips", x: 118, y: 125, w: 196, h: 455, anchor: { x: 215, y: 205 }, label: "Metallic Wind Strips", stage: "STAGE 1 • CAPTURE", color: "#1e9be6" },
+    { id: "gears", x: 356, y: 318, w: 416, h: 204, anchor: { x: 552, y: 326 }, label: "Gear Train (24:12:28:16)", stage: "STAGE 2 • TORQUE", color: "#d16838" },
+    { id: "pump", x: 760, y: 268, w: 92, h: 218, anchor: { x: 805, y: 280 }, label: "Piston Pump", stage: "STAGE 3 • LIFTING", color: "#0e9aa7" },
+    { id: "upperTank", x: 872, y: 178, w: 200, h: 170, anchor: { x: 972, y: 168 }, label: "Upper Water Tank", stage: "STAGE 4 • STORAGE", color: "#0e9aa7" },
+    { id: "turbine", x: 1050, y: 342, w: 132, h: 140, anchor: { x: 1126, y: 330 }, label: "Hydro Turbine", stage: "STAGE 5 • OUTPUT", color: "#19a974" },
+    { id: "lowerTank", x: 774, y: 472, w: 416, h: 120, anchor: { x: 972, y: 604 }, label: "Lower Basin", stage: "CLOSED LOOP", color: "#19a974" },
+  ];
+
+  // Educational metadata for Inspector Card
+  const PART_INFO = {
+    strips: {
+      stage: "STAGE 1 • WIND CAPTURE",
+      badgeBg: "#dff4ff",
+      badgeColor: "#0f7fc4",
+      title: "Metallic Wind Strips",
+      desc: "Flexible brushed steel, copper, and anodized gold ribbons catch moving air like a kinetic wind-harp. Air pressure bends the strips and turns the helical rotor above.",
+      formula: "P_wind = ½ · ρ · A · v³",
+      stat1Label: "WIND SPEED",
+      stat1Fn: () => `${windSpeed.toFixed(1)} m/s`,
+      stat2Label: "STRIP POWER",
+      stat2Fn: () => `${Math.round(powerStripsW)} W`,
+      fact: "Fun fact: Doubling the wind speed produces 8× more wind energy because power grows with the cube of velocity (v³)!",
+    },
+    gears: {
+      stage: "STAGE 2 • MECHANICAL TRANSMISSION",
+      badgeBg: "#ffeede",
+      badgeColor: "#b85424",
+      title: "Compound Gear Train",
+      desc: "Interlocking brass, copper, teal, and steel gears transfer spin from the wind tower to the water pump. Each meshed pair reverses direction and adjusts speed vs. torque.",
+      formula: "ω₂ = −ω₁ × (Teeth₁ / Teeth₂)",
+      stat1Label: "DRIVE / PINION",
+      stat1Fn: () => `${Math.round(Math.abs((gearOmega * 60) / (Math.PI * 2)))} / ${Math.round(Math.abs((gearOmega * 2 * 60) / (Math.PI * 2)))} RPM`,
+      stat2Label: "GEAR POWER",
+      stat2Fn: () => `${Math.round(powerGearsW)} W`,
+      fact: "Fun fact: The 24T brass gear spins the 12T copper pinion at 2× speed, while the 28T teal gear slows down to gain extra pushing torque!",
+    },
+    pump: {
+      stage: "STAGE 3 • CRANK & PISTON PUMP",
+      badgeBg: "#def7f6",
+      badgeColor: "#0b7c87",
+      title: "Reciprocating Piston Pump",
+      desc: "An eccentric crank pin on the steel flywheel converts smooth circular rotation into straight up-and-down piston strokes. One-way valves draw water up and push it into the upper tank.",
+      formula: "Flow ≈ Stroke Vol × Strokes/min",
+      stat1Label: "PUMP FLOW",
+      stat1Fn: () => `${pumpFlowLpm.toFixed(1)} L/min`,
+      stat2Label: "VALVE STATE",
+      stat2Fn: () => (pumpFlowLpm > 0.5 ? "Lifting ↑" : "Standby"),
+      fact: "Fun fact: Even if the wind reverses direction, one-way check valves keep pumping water upward in the exact same loop!",
+    },
+    upperTank: {
+      stage: "STAGE 4 • GRAVITATIONAL STORAGE",
+      badgeBg: "#def7f6",
+      badgeColor: "#0b7c87",
+      title: "Upper Reservoir Tank",
+      desc: "Just like a giant rechargeable water battery! Pumping water upward stores wind energy as gravitational potential energy until you open the spillway valve.",
+      formula: "E_potential = m · g · h",
+      stat1Label: "WATER VOLUME",
+      stat1Fn: () => `${Math.round(upperLevel * UPPER_TANK.capacityL)} / ${UPPER_TANK.capacityL} L`,
+      stat2Label: "STORED ENERGY",
+      stat2Fn: () => `${Math.round(energyStoredJ)} J`,
+      fact: "Fun fact: Pumped-hydro storage is how real-world power grids store extra wind & solar energy on calm days!",
+    },
+    turbine: {
+      stage: "STAGE 5 • HYDRO RECOVERY",
+      badgeBg: "#dcf8ec",
+      badgeColor: "#148058",
+      title: "Cascade & Hydro Turbine",
+      desc: "Falling water from the spillway strikes curved paddles on the colorful waterwheel, turning stored height energy back into spinning mechanical energy and lighting the beacon.",
+      formula: "P_out = η · ρ · g · Q · h",
+      stat1Label: "WHEEL RPM",
+      stat1Fn: () => `${Math.round((turbineOmega * 60) / (Math.PI * 2))} RPM`,
+      stat2Label: "OUTPUT POWER",
+      stat2Fn: () => `${Math.round(powerOutW)} W`,
+      fact: "Fun fact: Try closing the Spillway Valve to store water high in the tank, then open it for a bright surge of power!",
+    },
+    lowerTank: {
+      stage: "CLOSED-LOOP BASIN",
+      badgeBg: "#dcf8ec",
+      badgeColor: "#148058",
+      title: "Lower Collection Basin",
+      desc: "After turning the turbine paddles, water splashes safely into the wide lower basin. The piston pump recycles this same water over and over without wasting a drop.",
+      formula: "V_total = V_upper + V_lower",
+      stat1Label: "BASIN VOLUME",
+      stat1Fn: () => `${Math.round(lowerLevel * LOWER_TANK.capacityL)} / ${LOWER_TANK.capacityL} L`,
+      stat2Label: "SPILLWAY",
+      stat2Fn: () => (valveOpen ? "Open" : "Closed"),
+      fact: "Fun fact: Real kinetic water sculptures recycle their water in a closed loop so they can run continuously for years!",
+    },
   };
 
-  // Entities
-  const stars = [];
-  const nebulaOrbs = [];
-  const bullets = [];
-  const enemies = [];
-  const particles = [];
-  const popups = [];
-  const powerups = [];
-  const shockwaves = [];
-  const afterimages = [];
+  // Metallic strips array (7 artistic curving ribbons)
+  const strips = [
+    { baseAngle: -0.25, len: 132, w: 18, phase: 0.0, mat: "gold", freq: 2.3 },
+    { baseAngle: 0.1, len: 152, w: 20, phase: 0.85, mat: "silver", freq: 2.0 },
+    { baseAngle: 0.42, len: 122, w: 16, phase: 1.7, mat: "copper", freq: 2.6 },
+    { baseAngle: -0.58, len: 118, w: 15, phase: 2.4, mat: "teal", freq: 2.8 },
+    { baseAngle: 0.72, len: 108, w: 14, phase: 3.1, mat: "gold", freq: 2.5 },
+    { baseAngle: -0.88, len: 104, w: 14, phase: 4.0, mat: "silver", freq: 2.2 },
+    { baseAngle: 0.98, len: 92, w: 13, phase: 4.9, mat: "copper", freq: 2.9 },
+  ];
 
-  const player = {
-    x: 640,
-    y: 360,
-    vx: 0,
-    vy: 0,
-    angle: -Math.PI / 2,
-    radius: 15,
-    hp: 3,
-    maxHp: 3,
-    shield: false,
-    invulnTimer: 0,
-    fireCooldown: 0,
-    dashCooldown: 0,
-    dashCooldownMax: 1.65,
-    dashActiveTimer: 0,
-    dashDirX: 0,
-    dashDirY: -1,
-    spreadTimer: 0,
-    overchargeTimer: 0,
-    recoil: 0,
-    thrusterPhase: 0,
-  };
-
-  // Procedural Audio Manager
-  class SoundEngine {
-    constructor() {
-      this.ctx = null;
-      this.noiseBuffer = null;
-    }
-
-    unlock() {
-      if (muted) return;
-      if (!this.ctx) {
-        const AudioCtx = window.AudioContext || window.webkitAudioContext;
-        if (!AudioCtx) return;
-        this.ctx = new AudioCtx();
-        this._createNoiseBuffer();
-      }
-      if (this.ctx.state === "suspended") {
-        this.ctx.resume().catch(() => {});
-      }
-    }
-
-    _createNoiseBuffer() {
-      const length = this.ctx.sampleRate * 0.4;
-      const buffer = this.ctx.createBuffer(1, length, this.ctx.sampleRate);
-      const data = buffer.getChannelData(0);
-      for (let i = 0; i < length; i++) {
-        data[i] = Math.random() * 2 - 1;
-      }
-      this.noiseBuffer = buffer;
-    }
-
-    _tone(type, startFreq, endFreq, duration, volume, delay = 0) {
-      if (muted || !this.ctx || this.ctx.state !== "running") return;
-      const t = this.ctx.currentTime + delay;
-      const osc = this.ctx.createOscillator();
-      const gain = this.ctx.createGain();
-      osc.type = type;
-      osc.frequency.setValueAtTime(startFreq, t);
-      osc.frequency.exponentialRampToValueAtTime(Math.max(20, endFreq), t + duration);
-      gain.gain.setValueAtTime(0.0001, t);
-      gain.gain.linearRampToValueAtTime(volume, t + 0.01);
-      gain.gain.exponentialRampToValueAtTime(0.0001, t + duration);
-      osc.connect(gain);
-      gain.connect(this.ctx.destination);
-      osc.start(t);
-      osc.stop(t + duration + 0.02);
-    }
-
-    _noise(duration, filterFreq, volume) {
-      if (muted || !this.ctx || this.ctx.state !== "running" || !this.noiseBuffer) return;
-      const t = this.ctx.currentTime;
-      const src = this.ctx.createBufferSource();
-      src.buffer = this.noiseBuffer;
-      const filter = this.ctx.createBiquadFilter();
-      filter.type = "lowpass";
-      filter.frequency.setValueAtTime(filterFreq, t);
-      filter.frequency.exponentialRampToValueAtTime(120, t + duration);
-      const gain = this.ctx.createGain();
-      gain.gain.setValueAtTime(volume, t);
-      gain.gain.exponentialRampToValueAtTime(0.0001, t + duration);
-      src.connect(filter);
-      filter.connect(gain);
-      gain.connect(this.ctx.destination);
-      src.start(t);
-      src.stop(t + duration + 0.02);
-    }
-
-    shoot(overcharged) {
-      const pitch = overcharged ? 760 : 620 + Math.random() * 60;
-      this._tone("triangle", pitch, 210, 0.07, 0.055);
-    }
-
-    hit() {
-      this._tone("square", 260, 140, 0.045, 0.035);
-    }
-
-    explode(size = 1) {
-      this._noise(0.18 + size * 0.08, 700 + size * 180, Math.min(0.16, 0.09 + size * 0.03));
-      this._tone("sawtooth", 140 / Math.max(0.7, size * 0.65), 38, 0.22 + size * 0.08, 0.07);
-    }
-
-    dash() {
-      this._tone("sine", 320, 920, 0.14, 0.07);
-      this._noise(0.16, 1800, 0.045);
-    }
-
-    pickup() {
-      this._tone("sine", 523, 659, 0.09, 0.075, 0);
-      this._tone("sine", 659, 880, 0.11, 0.075, 0.055);
-    }
-
-    nova() {
-      this._tone("sawtooth", 220, 55, 0.45, 0.09);
-      this._tone("sine", 880, 220, 0.38, 0.07);
-      this._noise(0.32, 1200, 0.12);
-    }
-
-    wave() {
-      this._tone("triangle", 392, 523, 0.16, 0.06, 0);
-      this._tone("triangle", 523, 659, 0.22, 0.06, 0.09);
-    }
-
-    hurt() {
-      this._tone("sawtooth", 180, 62, 0.28, 0.11);
-      this._noise(0.22, 600, 0.11);
-    }
-
-    shieldBreak() {
-      this._tone("triangle", 820, 260, 0.24, 0.085);
-      this._noise(0.18, 2200, 0.07);
-    }
-
-    gameOver() {
-      this._tone("triangle", 330, 247, 0.22, 0.08, 0);
-      this._tone("triangle", 247, 175, 0.28, 0.08, 0.16);
-      this._tone("sawtooth", 165, 65, 0.45, 0.08, 0.34);
-    }
-  }
-
-  const sfx = new SoundEngine();
-
-  function loadBestScore() {
-    try {
-      const saved = parseInt(localStorage.getItem(STORAGE_KEY) || "0", 10);
-      return Number.isFinite(saved) && saved > 0 ? saved : 0;
-    } catch {
-      return 0;
-    }
-  }
-
-  function saveBestScore(value) {
-    try {
-      localStorage.setItem(STORAGE_KEY, String(value));
-    } catch {
-      // Ignore storage errors (e.g., restricted local file mode)
-    }
-  }
+  // Dynamic visual particles
+  const clouds = [
+    { x: 140, y: 88, s: 1.05, speed: 0.25 },
+    { x: 520, y: 66, s: 0.82, speed: 0.18 },
+    { x: 890, y: 102, s: 1.15, speed: 0.3 },
+    { x: 1170, y: 64, s: 0.72, speed: 0.21 },
+  ];
+  const windStreaks = [];
+  const waterDrops = [];
+  const pipePulses = [];
+  const upperBubbles = [];
+  const lowerBubbles = [];
+  const splashes = [];
+  const garlandSpinners = [
+    { x: 350, y: 160, r: 20, color: "#ff7675" },
+    { x: 465, y: 138, r: 16, color: "#fdcb6e" },
+    { x: 585, y: 152, r: 19, color: "#55efc4" },
+    { x: 705, y: 136, r: 15, color: "#74b9ff" },
+    { x: 805, y: 150, r: 17, color: "#a29bfe" },
+  ];
 
   function rand(min, max) {
     return min + Math.random() * (max - min);
@@ -276,1368 +258,1302 @@
     return v < min ? min : v > max ? max : v;
   }
 
-  function distSq(ax, ay, bx, by) {
-    const dx = bx - ax;
-    const dy = by - ay;
-    return dx * dx + dy * dy;
+  function initParticles() {
+    windStreaks.length = 0;
+    for (let i = 0; i < 34; i++) {
+      windStreaks.push({
+        x: Math.random() * STAGE_W,
+        y: rand(55, FLOOR_Y - 40),
+        len: rand(42, 118),
+        speedMul: rand(0.75, 1.35),
+        alpha: rand(0.18, 0.52),
+        wave: rand(0, Math.PI * 2),
+      });
+    }
+
+    upperBubbles.length = 0;
+    for (let i = 0; i < 12; i++) {
+      upperBubbles.push({
+        x: rand(12, UPPER_TANK.w - 12),
+        y: Math.random(),
+        r: rand(2, 4.5),
+        speed: rand(0.12, 0.28),
+      });
+    }
+
+    lowerBubbles.length = 0;
+    for (let i = 0; i < 16; i++) {
+      lowerBubbles.push({
+        x: rand(16, LOWER_TANK.w - 16),
+        y: Math.random(),
+        r: rand(2, 4.8),
+        speed: rand(0.1, 0.24),
+      });
+    }
+
+    pipePulses.length = 0;
+    for (let i = 0; i < 10; i++) {
+      pipePulses.push({ t: i / 10 });
+    }
   }
 
-  function angleDiff(a, b) {
-    let d = b - a;
-    while (d > Math.PI) d -= Math.PI * 2;
-    while (d < -Math.PI) d += Math.PI * 2;
-    return d;
+  // Gentle procedural ambient sound engine
+  class AmbientAudio {
+    constructor() {
+      this.ctx = null;
+      this.windGain = null;
+      this.windFilter = null;
+      this.waterGain = null;
+      this.lastChime = 0;
+    }
+
+    enable() {
+      if (!this.ctx) {
+        const AudioCtx = window.AudioContext || window.webkitAudioContext;
+        if (!AudioCtx) return;
+        this.ctx = new AudioCtx();
+
+        // Reusable noise buffer
+        const len = this.ctx.sampleRate * 2;
+        const buf = this.ctx.createBuffer(1, len, this.ctx.sampleRate);
+        const data = buf.getChannelData(0);
+        let b0 = 0;
+        for (let i = 0; i < len; i++) {
+          const white = Math.random() * 2 - 1;
+          b0 = 0.96 * b0 + white * 0.04;
+          data[i] = b0 * 2.5;
+        }
+
+        // Wind bed
+        const windSrc = this.ctx.createBufferSource();
+        windSrc.buffer = buf;
+        windSrc.loop = true;
+        this.windFilter = this.ctx.createBiquadFilter();
+        this.windFilter.type = "bandpass";
+        this.windFilter.frequency.value = 320;
+        this.windFilter.Q.value = 0.9;
+        this.windGain = this.ctx.createGain();
+        this.windGain.gain.value = 0;
+        windSrc.connect(this.windFilter);
+        this.windFilter.connect(this.windGain);
+        this.windGain.connect(this.ctx.destination);
+        windSrc.start();
+
+        // Water trickle bed
+        const waterSrc = this.ctx.createBufferSource();
+        waterSrc.buffer = buf;
+        waterSrc.loop = true;
+        const waterFilter = this.ctx.createBiquadFilter();
+        waterFilter.type = "bandpass";
+        waterFilter.frequency.value = 1150;
+        waterFilter.Q.value = 0.7;
+        this.waterGain = this.ctx.createGain();
+        this.waterGain.gain.value = 0;
+        waterSrc.connect(waterFilter);
+        waterFilter.connect(this.waterGain);
+        this.waterGain.connect(this.ctx.destination);
+        waterSrc.start();
+      }
+      if (this.ctx.state === "suspended") {
+        this.ctx.resume().catch(() => {});
+      }
+    }
+
+    update(wSpeed, cascadeRatio) {
+      if (!this.ctx || this.ctx.state !== "running") return;
+      const now = this.ctx.currentTime;
+      const targetWind = muted || paused ? 0 : clamp(wSpeed / 22, 0.01, 0.14);
+      const targetFreq = 210 + wSpeed * 32;
+      this.windGain.gain.setTargetAtTime(targetWind, now, 0.15);
+      this.windFilter.frequency.setTargetAtTime(targetFreq, now, 0.15);
+
+      const targetWater = muted || paused ? 0 : clamp(cascadeRatio * 0.085, 0, 0.085);
+      this.waterGain.gain.setTargetAtTime(targetWater, now, 0.15);
+    }
+
+    chime(strength = 1) {
+      if (muted || !this.ctx || this.ctx.state !== "running") return;
+      const now = this.ctx.currentTime;
+      if (now - this.lastChime < 0.14) return;
+      this.lastChime = now;
+      const notes = [523.25, 587.33, 659.25, 783.99, 880, 1046.5];
+      const freq = notes[Math.floor(Math.random() * notes.length)];
+      const osc = this.ctx.createOscillator();
+      const gain = this.ctx.createGain();
+      osc.type = "sine";
+      osc.frequency.setValueAtTime(freq, now);
+      gain.gain.setValueAtTime(0.0001, now);
+      gain.gain.linearRampToValueAtTime(Math.min(0.06, 0.035 * strength), now + 0.015);
+      gain.gain.exponentialRampToValueAtTime(0.0001, now + 0.85);
+      osc.connect(gain);
+      gain.connect(this.ctx.destination);
+      osc.start(now);
+      osc.stop(now + 0.9);
+    }
   }
+
+  const audio = new AmbientAudio();
 
   function resize() {
     dpr = Math.min(window.devicePixelRatio || 1, 2);
-    width = window.innerWidth;
-    height = window.innerHeight;
-    canvas.width = Math.round(width * dpr);
-    canvas.height = Math.round(height * dpr);
+    viewW = window.innerWidth;
+    viewH = window.innerHeight;
+    canvas.width = Math.round(viewW * dpr);
+    canvas.height = Math.round(viewH * dpr);
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-    if (stars.length === 0) initBackground();
-    player.x = clamp(player.x, player.radius + 8, width - player.radius - 8);
-    player.y = clamp(player.y, player.radius + 8, height - player.radius - 8);
+
+    // Reserve breathing room for top header and bottom dock
+    const usableW = viewW - 24;
+    const usableH = viewH - 135;
+    stageScale = Math.min(usableW / STAGE_W, usableH / STAGE_H, 1.35);
+    stageX = (viewW - STAGE_W * stageScale) * 0.5;
+    stageY = Math.max(54, (viewH - STAGE_H * stageScale) * 0.48);
   }
 
-  function initBackground() {
-    stars.length = 0;
-    const count = clamp(Math.floor((width * height) / 8500), 90, 220);
-    for (let i = 0; i < count; i++) {
-      stars.push({
-        x: Math.random() * width,
-        y: Math.random() * height,
-        r: rand(0.6, 2.1),
-        layer: Math.random() < 0.65 ? 0.35 : Math.random() < 0.8 ? 0.7 : 1.15,
-        twinkle: rand(0, Math.PI * 2),
-        color: Math.random() < 0.14 ? "#ffe4a3" : Math.random() < 0.2 ? "#a8f6ff" : "#dce8ff",
-      });
+  function screenToStage(cx, cy) {
+    return {
+      x: (cx - stageX) / stageScale,
+      y: (cy - stageY) / stageScale,
+    };
+  }
+
+  function findPartAt(sx, sy) {
+    for (let i = PARTS.length - 1; i >= 0; i--) {
+      const p = PARTS[i];
+      if (sx >= p.x && sx <= p.x + p.w && sy >= p.y && sy <= p.y + p.h) {
+        return p.id;
+      }
+    }
+    return null;
+  }
+
+  function openInspector(partId) {
+    const info = PART_INFO[partId];
+    if (!info) return;
+    selectedPart = partId;
+    inspStage.textContent = info.stage;
+    inspStage.style.background = info.badgeBg;
+    inspStage.style.color = info.badgeColor;
+    inspTitle.textContent = info.title;
+    inspDesc.textContent = info.desc;
+    inspFormula.textContent = info.formula;
+    inspStat1Label.textContent = info.stat1Label;
+    inspStat2Label.textContent = info.stat2Label;
+    inspFact.textContent = info.fact;
+    inspCard.classList.remove("hidden");
+    updateInspectorLive();
+  }
+
+  function updateInspectorLive() {
+    if (!selectedPart || inspCard.classList.contains("hidden")) return;
+    const info = PART_INFO[selectedPart];
+    inspStat1Val.textContent = info.stat1Fn();
+    inspStat2Val.textContent = info.stat2Fn();
+  }
+
+  function update(dt) {
+    elapsed += dt;
+
+    // Gust decay
+    if (gustBoost > 0) {
+      gustBoost = Math.max(0, gustBoost - dt * 2.8);
     }
 
-    nebulaOrbs.length = 0;
-    nebulaOrbs.push(
-      { rx: 0.2, ry: 0.28, r: 340, color: "rgba(78, 242, 255, 0.055)", speed: 0.18, phase: 0.4 },
-      { rx: 0.82, ry: 0.65, r: 390, color: "rgba(182, 123, 255, 0.065)", speed: 0.14, phase: 1.9 },
-      { rx: 0.52, ry: 0.88, r: 310, color: "rgba(255, 94, 126, 0.045)", speed: 0.12, phase: 3.1 }
-    );
-  }
-
-  function showWaveBanner(num, subtitle) {
-    waveBannerTitleEl.textContent = `WAVE ${num}`;
-    waveBannerSubEl.textContent = subtitle;
-    waveBannerEl.classList.remove("hidden");
-    // Restart CSS keyframe animation cleanly
-    waveBannerEl.style.animation = "none";
-    void waveBannerEl.offsetWidth;
-    waveBannerEl.style.animation = "";
-  }
-
-  function startWave(num) {
-    wave = num;
-    waveRemainingToSpawn = 5 + num * 3;
-    waveSpawnTimer = 0.5;
-    waveIntermission = 0;
-    const subtitles = [
-      "HOSTILES INBOUND",
-      "FORMATIONS TIGHTENING",
-      "LANCERS DETECTED",
-      "SECTOR ESCALATION",
-      "OVERDRIVE SWARM",
-    ];
-    const sub = num === 1 ? subtitles[0] : num === 2 ? subtitles[1] : num === 3 ? subtitles[2] : subtitles[Math.min(subtitles.length - 1, Math.floor(num / 2))];
-    showWaveBanner(num, sub);
-    if (num > 1) sfx.wave();
-    updateHud();
-  }
-
-  function resetGame() {
-    score = 0;
-    wave = 1;
-    kills = 0;
-    combo = 1;
-    maxCombo = 1;
-    comboTimer = 0;
-    hitstop = 0;
-    shakeMag = 0;
-    flashAlpha = 0;
-
-    bullets.length = 0;
-    enemies.length = 0;
-    particles.length = 0;
-    popups.length = 0;
-    powerups.length = 0;
-    shockwaves.length = 0;
-    afterimages.length = 0;
-
-    player.x = width * 0.5;
-    player.y = height * 0.52;
-    player.vx = 0;
-    player.vy = 0;
-    player.angle = -Math.PI / 2;
-    player.hp = player.maxHp;
-    player.shield = false;
-    player.invulnTimer = 1.1;
-    player.fireCooldown = 0;
-    player.dashCooldown = 0;
-    player.dashActiveTimer = 0;
-    player.spreadTimer = 0;
-    player.overchargeTimer = 0;
-    player.recoil = 0;
-
-    keys.clear();
-    pointer.down = false;
-
-    startWave(1);
-    updateHud();
-  }
-
-  function startGame() {
-    sfx.unlock();
-    resetGame();
-    gameState = STATE.PLAYING;
-    overlayStartEl.classList.add("hidden");
-    overlayPauseEl.classList.add("hidden");
-    overlayGameOverEl.classList.add("hidden");
-    hudEl.classList.remove("hidden");
-    hudBottomEl.classList.remove("hidden");
-    syncAutoFireBtn();
-    updateHud();
-  }
-
-  function togglePause() {
-    if (gameState === STATE.PLAYING) {
-      gameState = STATE.PAUSED;
-      overlayPauseEl.classList.remove("hidden");
-    } else if (gameState === STATE.PAUSED) {
-      gameState = STATE.PLAYING;
-      overlayPauseEl.classList.add("hidden");
-      lastTime = performance.now();
-    }
-  }
-
-  function triggerGameOver() {
-    gameState = STATE.GAMEOVER;
-    sfx.gameOver();
-    hudEl.classList.add("hidden");
-    hudBottomEl.classList.add("hidden");
-    waveBannerEl.classList.add("hidden");
-
-    const isNewBest = score > bestScore;
-    if (isNewBest) {
-      bestScore = score;
-      saveBestScore(bestScore);
-    }
-
-    finalScoreEl.textContent = score.toLocaleString();
-    finalBestEl.textContent = bestScore.toLocaleString();
-    finalWaveEl.textContent = String(wave);
-    finalKillsEl.textContent = String(kills);
-    finalComboEl.textContent = `x${maxCombo}`;
-    newBestPillEl.classList.toggle("hidden", !isNewBest);
-    startBestValueEl.textContent = bestScore.toLocaleString();
-    bestValueEl.textContent = bestScore.toLocaleString();
-
-    overlayGameOverEl.classList.remove("hidden");
-  }
-
-  function toggleMute() {
-    muted = !muted;
-    btnMute.setAttribute("aria-pressed", String(muted));
-    iconSoundOn.classList.toggle("hidden", muted);
-    iconSoundOff.classList.toggle("hidden", muted);
-    if (!muted) sfx.unlock();
-  }
-
-  function syncAutoFireBtn() {
-    btnAutoFire.setAttribute("aria-pressed", String(autoFire));
-  }
-
-  function toggleAutoFire() {
-    autoFire = !autoFire;
-    syncAutoFireBtn();
-  }
-
-  function addShake(amount) {
-    shakeMag = Math.min(20, Math.max(shakeMag, amount));
-  }
-
-  function addFlash(color, alpha = 0.2) {
-    flashColor = color;
-    flashAlpha = Math.max(flashAlpha, alpha);
-  }
-
-  function spawnParticles(x, y, color, count, speedMin, speedMax, sizeMin = 1.8, sizeMax = 4.2, lifeMax = 0.55) {
-    for (let i = 0; i < count; i++) {
-      const a = Math.random() * Math.PI * 2;
-      const spd = rand(speedMin, speedMax);
-      particles.push({
-        x,
-        y,
-        vx: Math.cos(a) * spd,
-        vy: Math.sin(a) * spd,
-        r: rand(sizeMin, sizeMax),
-        color,
-        life: rand(0.22, lifeMax),
-        maxLife: lifeMax,
-        drag: rand(0.92, 0.965),
-      });
-    }
-  }
-
-  function spawnPopup(x, y, text, color = "#ffcf5c", size = 14) {
-    popups.push({
-      x,
-      y,
-      text,
-      color,
-      size,
-      life: 0.85,
-      maxLife: 0.85,
-      vy: -54,
-    });
-  }
-
-  function spawnShockwave(x, y, maxRadius, color, widthPx = 4) {
-    shockwaves.push({
-      x,
-      y,
-      r: 8,
-      maxR: maxRadius,
-      color,
-      lineWidth: widthPx,
-      life: 0.45,
-      maxLife: 0.45,
-    });
-  }
-
-  function spawnEnemy(forcedType = null, pos = null) {
-    let x = 0;
-    let y = 0;
-    if (pos) {
-      x = pos.x;
-      y = pos.y;
+    // Wind calculation
+    if (windMode === 0) {
+      const wave = Math.sin(elapsed * 0.65) * 1.4 + Math.sin(elapsed * 1.35) * 0.7;
+      windSpeed = clamp(baseWindSpeed + wave + gustBoost, 0, 24);
+      windDir = 1;
+    } else if (windMode === 1) {
+      windSpeed = clamp(baseWindSpeed + gustBoost, 0, 24);
+      windDir = 1;
     } else {
-      const edge = Math.floor(Math.random() * 4);
-      const margin = 44;
-      if (edge === 0) {
-        x = rand(margin, width - margin);
-        y = -margin;
-      } else if (edge === 1) {
-        x = width + margin;
-        y = rand(margin, height - margin);
-      } else if (edge === 2) {
-        x = rand(margin, width - margin);
-        y = height + margin;
-      } else {
-        x = -margin;
-        y = rand(margin, height - margin);
+      windSpeed = clamp(baseWindSpeed + gustBoost, 0, 24);
+      windDir = -1;
+    }
+
+    // Power model (scaled cleanly for educational display)
+    const vRatio = windSpeed / 20;
+    powerWindW = Math.round(620 * Math.pow(vRatio, 3));
+    powerStripsW = powerWindW * 0.56;
+    powerGearsW = powerStripsW * 0.84;
+
+    // Target gear angular speed from wind
+    const targetGearOmega = (windSpeed / 20) * 3.1 * windDir;
+    gearOmega += (targetGearOmega - gearOmega) * Math.min(1, dt * 2.4);
+
+    rotorAngle += gearOmega * 1.65 * dt;
+    mainGearAngle += gearOmega * dt;
+    beltPhase += gearOmega * 42 * dt;
+    flowPhase += dt * (0.65 + (windSpeed / 20) * 1.8);
+
+    // Pump flow driven by gear speed (rectified via one-way check valves)
+    const pumpRate = Math.abs(gearOmega) * 0.032; // tank fill fraction / sec
+    pumpFlowLpm = Math.abs(gearOmega) * 16.5;
+
+    const canPump = lowerLevel > 0.16 && upperLevel < 0.96 && pumpRate > 0.001;
+    const actualPump = canPump ? Math.min(pumpRate * dt, 0.96 - upperLevel, lowerLevel - 0.16) : 0;
+    if (actualPump > 0) {
+      upperLevel += actualPump;
+      lowerLevel -= actualPump * 0.5;
+      upperSloshVel += Math.sin(mainGearAngle * -1.5) * 0.25 * dt;
+    }
+
+    // Upper tank spillway cascade
+    const spillwayThreshold = 0.22;
+    let cascadeRate = 0;
+    if (valveOpen && upperLevel > spillwayThreshold) {
+      const headFactor = (upperLevel - spillwayThreshold) / (1 - spillwayThreshold);
+      cascadeRate = (0.015 + headFactor * 0.095);
+    }
+    const actualDrain = Math.min(cascadeRate * dt, Math.max(0, upperLevel - spillwayThreshold));
+    if (actualDrain > 0) {
+      upperLevel -= actualDrain;
+      lowerLevel = Math.min(0.86, lowerLevel + actualDrain * 0.5);
+      lowerSloshVel += actualDrain * 3.2;
+    }
+
+    cascadeFlowLpm = (actualDrain / Math.max(dt, 0.001)) * UPPER_TANK.capacityL * 60;
+    const cascadeNorm = clamp(cascadeFlowLpm / 110, 0, 1);
+
+    // Stored gravitational potential energy (m * g * h scaled nicely in Joules)
+    const waterMassKg = upperLevel * UPPER_TANK.capacityL;
+    energyStoredJ = waterMassKg * 9.81 * (1.8 + upperLevel * 1.1);
+
+    // Hydro turbine driven by waterfall cascade
+    const targetTurbineOmega = cascadeNorm * 7.2;
+    turbineOmega += (targetTurbineOmega - turbineOmega) * Math.min(1, dt * 3.2);
+    turbineAngle += turbineOmega * dt;
+
+    powerOutW = Math.round(cascadeNorm * 165 * (0.65 + upperLevel * 0.45));
+
+    // Gentle slosh springs
+    upperSloshVel += (-upperSlosh * 18 - upperSloshVel * 2.8) * dt;
+    upperSlosh += upperSloshVel * dt;
+    lowerSloshVel += (-lowerSlosh * 14 - lowerSloshVel * 2.6) * dt;
+    lowerSlosh += lowerSloshVel * dt;
+
+    // Clouds & wind streaks
+    const windVel = (18 + windSpeed * 18) * windDir;
+    for (const c of clouds) {
+      c.x += (12 + windSpeed * 4.5) * c.speed * windDir * dt;
+      if (c.x > STAGE_W + 130) c.x = -130;
+      if (c.x < -130) c.x = STAGE_W + 130;
+    }
+
+    for (const w of windStreaks) {
+      w.x += windVel * w.speedMul * dt;
+      w.wave += dt * (2 + windSpeed * 0.25);
+      if (w.x > STAGE_W + 140) {
+        w.x = -140;
+        w.y = rand(55, FLOOR_Y - 40);
+      } else if (w.x < -140) {
+        w.x = STAGE_W + 140;
+        w.y = rand(55, FLOOR_Y - 40);
       }
     }
 
-    let type = forcedType;
-    if (!type) {
-      const roll = Math.random();
-      if (wave >= 3 && roll < Math.min(0.28, 0.14 + wave * 0.02)) {
-        type = "lancer";
-      } else if (wave >= 2 && roll < Math.min(0.56, 0.34 + wave * 0.025)) {
-        type = "splitter";
-      } else {
-        type = "drifter";
+    // Pipe pulses rising from pump to upper tank
+    if (pumpFlowLpm > 0.4) {
+      const pSpeed = 0.2 + (pumpFlowLpm / 55) * 0.95;
+      for (const p of pipePulses) {
+        p.t = (p.t + pSpeed * dt) % 1;
       }
     }
 
-    const waveScale = 1 + (wave - 1) * 0.07;
-
-    if (type === "drifter") {
-      enemies.push({
-        type,
-        x,
-        y,
-        vx: 0,
-        vy: 0,
-        angle: 0,
-        radius: 17,
-        hp: 1 + Math.floor(wave / 6),
-        maxHp: 1 + Math.floor(wave / 6),
-        speed: rand(105, 138) * waveScale,
-        score: 100,
-        color: "#ffcf5c",
-        glow: "rgba(255, 207, 92, 0.55)",
-        wobble: rand(0, Math.PI * 2),
-        hitFlash: 0,
-      });
-    } else if (type === "splitter") {
-      enemies.push({
-        type,
-        x,
-        y,
-        vx: 0,
-        vy: 0,
-        angle: rand(0, Math.PI * 2),
-        radius: 24,
-        hp: 3 + Math.floor(wave / 5),
-        maxHp: 3 + Math.floor(wave / 5),
-        speed: rand(72, 92) * waveScale,
-        score: 220,
-        color: "#ff5e7e",
-        glow: "rgba(255, 94, 126, 0.55)",
-        spin: rand(-1.6, 1.6),
-        hitFlash: 0,
-      });
-    } else if (type === "spark") {
-      const a = Math.random() * Math.PI * 2;
-      enemies.push({
-        type,
-        x,
-        y,
-        vx: Math.cos(a) * 160,
-        vy: Math.sin(a) * 160,
-        angle: a,
-        radius: 11,
-        hp: 1,
-        maxHp: 1,
-        speed: rand(168, 205) * waveScale,
-        score: 75,
-        color: "#ff9bb0",
-        glow: "rgba(255, 155, 176, 0.55)",
-        hitFlash: 0,
-      });
-    } else if (type === "lancer") {
-      enemies.push({
-        type,
-        x,
-        y,
-        vx: 0,
-        vy: 0,
-        angle: Math.atan2(player.y - y, player.x - x),
-        radius: 16,
-        hp: 2 + Math.floor(wave / 5),
-        maxHp: 2 + Math.floor(wave / 5),
-        speed: 96 * waveScale,
-        dashSpeed: 540 * Math.min(1.35, waveScale),
-        score: 260,
-        color: "#b67bff",
-        glow: "rgba(182, 123, 255, 0.65)",
-        phase: "approach", // approach -> charge -> dash -> recover
-        phaseTimer: rand(0.9, 1.6),
-        aimAngle: 0,
-        hitFlash: 0,
-      });
-    }
-  }
-
-  function maybeDropPowerup(x, y, chance = 0.14) {
-    if (Math.random() > chance) return;
-    const pool = ["spread", "overcharge", "nova"];
-    if (!player.shield && Math.random() < 0.45) pool.push("shield");
-    const kind = pool[Math.floor(Math.random() * pool.length)];
-    powerups.push({
-      kind,
-      x,
-      y,
-      r: 14,
-      bob: rand(0, Math.PI * 2),
-      life: 11,
-    });
-  }
-
-  function triggerDash() {
-    if (gameState !== STATE.PLAYING) return;
-    if (player.dashCooldown > 0 || player.dashActiveTimer > 0) return;
-
-    let dx = 0;
-    let dy = 0;
-    if (keys.has("KeyW") || keys.has("ArrowUp")) dy -= 1;
-    if (keys.has("KeyS") || keys.has("ArrowDown")) dy += 1;
-    if (keys.has("KeyA") || keys.has("ArrowLeft")) dx -= 1;
-    if (keys.has("KeyD") || keys.has("ArrowRight")) dx += 1;
-
-    if (dx === 0 && dy === 0) {
-      dx = Math.cos(player.angle);
-      dy = Math.sin(player.angle);
-    } else {
-      const len = Math.hypot(dx, dy);
-      dx /= len;
-      dy /= len;
-    }
-
-    player.dashDirX = dx;
-    player.dashDirY = dy;
-    player.dashActiveTimer = 0.19;
-    player.dashCooldown = player.dashCooldownMax;
-    player.invulnTimer = Math.max(player.invulnTimer, 0.28);
-
-    sfx.dash();
-    addShake(4);
-    spawnParticles(player.x, player.y, "#4ef2ff", 14, 70, 220, 2, 4, 0.38);
-  }
-
-  function fireBullets() {
-    const overcharged = player.overchargeTimer > 0;
-    const spread = player.spreadTimer > 0;
-    const baseAngle = player.angle;
-    const speed = overcharged ? 980 : 820;
-    const offset = 18;
-    const angles = spread ? [baseAngle - 0.16, baseAngle, baseAngle + 0.16] : [baseAngle];
-
-    for (const a of angles) {
-      const cos = Math.cos(a);
-      const sin = Math.sin(a);
-      bullets.push({
-        x: player.x + cos * offset,
-        y: player.y + sin * offset,
-        vx: cos * speed,
-        vy: sin * speed,
-        angle: a,
-        r: overcharged ? 5 : 4,
-        damage: overcharged ? 2 : 1,
-        life: 1.1,
-        color: overcharged ? "#ffcf5c" : "#4ef2ff",
-      });
-    }
-
-    player.recoil = 5;
-    player.fireCooldown = overcharged ? 0.085 : 0.145;
-    sfx.shoot(overcharged);
-  }
-
-  function findNearestEnemyAngle() {
-    if (enemies.length === 0) return null;
-    let best = null;
-    let bestD = Infinity;
-    for (const e of enemies) {
-      const d = distSq(player.x, player.y, e.x, e.y);
-      if (d < bestD) {
-        bestD = d;
-        best = e;
+    // Tank bubbles
+    for (const b of upperBubbles) {
+      b.y -= b.speed * dt * (actualPump > 0 ? 1.8 : 0.7);
+      if (b.y < 0) {
+        b.y = 1;
+        b.x = rand(12, UPPER_TANK.w - 12);
       }
     }
-    return best ? Math.atan2(best.y - player.y, best.x - player.x) : null;
-  }
-
-  function damageEnemy(enemy, amount, hitX, hitY) {
-    enemy.hp -= amount;
-    enemy.hitFlash = 0.09;
-    spawnParticles(hitX, hitY, enemy.color, 4, 50, 150, 1.5, 3, 0.25);
-
-    if (enemy.hp > 0) {
-      sfx.hit();
-      return false;
+    for (const b of lowerBubbles) {
+      b.y -= b.speed * dt * (cascadeNorm > 0.1 ? 1.6 : 0.65);
+      if (b.y < 0) {
+        b.y = 1;
+        b.x = rand(16, LOWER_TANK.w - 16);
+      }
     }
 
-    // Enemy destroyed
-    kills += 1;
-    comboTimer = COMBO_DURATION;
-    const gained = enemy.score * combo;
-    score += gained;
-    if (combo < 8) combo += 1;
-    if (combo > maxCombo) maxCombo = combo;
-
-    comboBadgeEl.classList.remove("pulse");
-    void comboBadgeEl.offsetWidth;
-    comboBadgeEl.classList.add("pulse");
-
-    const sizeFactor = enemy.type === "splitter" ? 1.5 : enemy.type === "lancer" ? 1.2 : enemy.type === "spark" ? 0.65 : 1;
-    sfx.explode(sizeFactor);
-    addShake(enemy.type === "splitter" ? 9 : enemy.type === "lancer" ? 7 : 4.5);
-    if (enemy.type === "splitter") hitstop = 0.032;
-
-    spawnParticles(enemy.x, enemy.y, enemy.color, Math.round(14 * sizeFactor), 65, 290, 2, 4.8, 0.65);
-    spawnShockwave(enemy.x, enemy.y, enemy.radius * 2.8, enemy.color, 2.8);
-    spawnPopup(enemy.x, enemy.y - 6, `+${gained}`, combo >= 5 ? "#ffcf5c" : "#eef5ff", combo >= 5 ? 16 : 13);
-
-    if (enemy.type === "splitter") {
-      for (let i = 0; i < 2; i++) {
-        spawnEnemy("spark", {
-          x: enemy.x + rand(-10, 10),
-          y: enemy.y + rand(-10, 10),
+    // Falling water drops & splashes on the hydro wheel
+    if (cascadeNorm > 0.04 && waterDrops.length < 130) {
+      const spawnCount = Math.ceil(cascadeNorm * 4);
+      for (let i = 0; i < spawnCount; i++) {
+        waterDrops.push({
+          x: UPPER_TANK.x + UPPER_TANK.w + 38 + rand(-6, 6),
+          y: UPPER_TANK.y + 128 + rand(-2, 4),
+          vx: rand(12, 40) + cascadeNorm * 35,
+          vy: rand(20, 75),
+          r: rand(2.5, 5.2),
+          color: Math.random() < 0.35 ? "#e6fbff" : "#35c6d4",
+          life: 1.0,
         });
       }
-      maybeDropPowerup(enemy.x, enemy.y, 0.24);
-    } else if (enemy.type === "lancer") {
-      maybeDropPowerup(enemy.x, enemy.y, 0.22);
-    } else if (enemy.type === "drifter") {
-      maybeDropPowerup(enemy.x, enemy.y, 0.11);
     }
 
-    return true;
-  }
+    for (let i = waterDrops.length - 1; i >= 0; i--) {
+      const d = waterDrops[i];
+      d.vy += 660 * dt;
+      d.x += d.vx * dt;
+      d.y += d.vy * dt;
 
-  function applyPowerup(kind) {
-    sfx.pickup();
-    if (kind === "spread") {
-      player.spreadTimer = 9;
-      spawnPopup(player.x, player.y - 26, "TRIPLE BEAM", "#4ef2ff", 15);
-      addFlash("#4ef2ff", 0.14);
-    } else if (kind === "overcharge") {
-      player.overchargeTimer = 8;
-      spawnPopup(player.x, player.y - 26, "OVERCHARGE", "#ffcf5c", 15);
-      addFlash("#ffcf5c", 0.15);
-    } else if (kind === "shield") {
-      player.shield = true;
-      spawnPopup(player.x, player.y - 26, "SHIELD ONLINE", "#4dffb8", 15);
-      addFlash("#4dffb8", 0.14);
-    } else if (kind === "nova") {
-      sfx.nova();
-      addShake(14);
-      addFlash("#ffcf5c", 0.26);
-      spawnShockwave(player.x, player.y, Math.max(width, height) * 0.55, "#ffcf5c", 6);
-      spawnPopup(player.x, player.y - 26, "SOLAR NOVA!", "#ffcf5c", 17);
-      const novaR2 = 390 * 390;
-      for (let i = enemies.length - 1; i >= 0; i--) {
-        const e = enemies[i];
-        if (distSq(player.x, player.y, e.x, e.y) <= novaR2) {
-          if (damageEnemy(e, 99, e.x, e.y)) {
-            enemies.splice(i, 1);
-          }
+      // Bounce slightly off turbine outer rim
+      const dx = d.x - TURBINE.x;
+      const dy = d.y - TURBINE.y;
+      const dist = Math.hypot(dx, dy);
+      if (dist < TURBINE.r + 6 && d.y < TURBINE.y + 24 && d.x > TURBINE.x - 10) {
+        d.vx = rand(15, 78);
+        d.vy = rand(-55, 65);
+        if (Math.random() < 0.45) {
+          splashes.push({
+            x: d.x,
+            y: d.y,
+            vx: rand(-55, 75),
+            vy: rand(-90, -20),
+            r: rand(1.8, 3.8),
+            life: 0.45,
+          });
         }
       }
-    }
-    updateHud();
-  }
 
-  function damagePlayer() {
-    if (player.invulnTimer > 0) return;
-
-    if (player.shield) {
-      player.shield = false;
-      player.invulnTimer = 1.3;
-      sfx.shieldBreak();
-      addShake(9);
-      addFlash("#4ef2ff", 0.26);
-      spawnShockwave(player.x, player.y, 130, "#4ef2ff", 4);
-      spawnParticles(player.x, player.y, "#4ef2ff", 20, 80, 270, 2, 4.5, 0.55);
-      updateHud();
-      return;
-    }
-
-    player.hp -= 1;
-    player.invulnTimer = 1.5;
-    combo = 1;
-    comboTimer = 0;
-    hitstop = 0.06;
-    addShake(15);
-    addFlash("#ff5e7e", 0.3);
-    sfx.hurt();
-    spawnShockwave(player.x, player.y, 160, "#ff5e7e", 5);
-    spawnParticles(player.x, player.y, "#ff5e7e", 26, 90, 320, 2.2, 5, 0.65);
-
-    // Push nearby enemies back softly so player never gets stun-trapped
-    for (const e of enemies) {
-      const dx = e.x - player.x;
-      const dy = e.y - player.y;
-      const d = Math.hypot(dx, dy) || 1;
-      if (d < 200) {
-        e.x += (dx / d) * (210 - d) * 0.7;
-        e.y += (dy / d) * (210 - d) * 0.7;
+      if (d.y > LOWER_TANK.y + LOWER_TANK.h * (1 - lowerLevel) + 8) {
+        splashes.push({
+          x: d.x,
+          y: LOWER_TANK.y + LOWER_TANK.h * (1 - lowerLevel),
+          vx: rand(-45, 45),
+          vy: rand(-65, -18),
+          r: rand(2, 3.6),
+          life: 0.42,
+        });
+        waterDrops.splice(i, 1);
       }
     }
 
-    updateHud();
-    if (player.hp <= 0) {
-      triggerGameOver();
-    }
-  }
-
-  let lastLivesKey = "";
-  let lastPowerupKey = "";
-  let lastScoreRendered = -1;
-  let lastBestRendered = -1;
-  let lastWaveRendered = -1;
-
-  function updateHud() {
-    if (score !== lastScoreRendered) {
-      lastScoreRendered = score;
-      scoreValueEl.textContent = score.toLocaleString();
-    }
-    const displayBest = Math.max(bestScore, score);
-    if (displayBest !== lastBestRendered) {
-      lastBestRendered = displayBest;
-      bestValueEl.textContent = displayBest.toLocaleString();
-    }
-    if (wave !== lastWaveRendered) {
-      lastWaveRendered = wave;
-      waveValueEl.textContent = String(wave);
-    }
-
-    if (combo > 1) {
-      comboBadgeEl.classList.remove("hidden");
-      comboTextEl.textContent = `x${combo}`;
-      comboFillEl.style.transform = `scaleX(${clamp(comboTimer / COMBO_DURATION, 0, 1)})`;
-    } else {
-      comboBadgeEl.classList.add("hidden");
-    }
-
-    // Lives pips (only rebuild when state changes so CSS transitions play)
-    const livesKey = `${player.hp}:${player.shield ? 1 : 0}`;
-    if (livesKey !== lastLivesKey) {
-      lastLivesKey = livesKey;
-      livesPipsEl.innerHTML = "";
-      for (let i = 0; i < player.maxHp; i++) {
-        const pip = document.createElement("span");
-        pip.className = "life-pip" + (i >= player.hp ? " lost" : "");
-        livesPipsEl.appendChild(pip);
-      }
-      if (player.shield) {
-        const sPip = document.createElement("span");
-        sPip.className = "life-pip shield";
-        livesPipsEl.appendChild(sPip);
-      }
-    }
-
-    // Dash meter
-    const dashReady = clamp(1 - player.dashCooldown / player.dashCooldownMax, 0, 1);
-    dashFillEl.style.width = `${dashReady * 100}%`;
-
-    // Powerup strip (only rebuild when displayed tenth-seconds change)
-    const spText = player.spreadTimer > 0 ? player.spreadTimer.toFixed(1) : "";
-    const ocText = player.overchargeTimer > 0 ? player.overchargeTimer.toFixed(1) : "";
-    const powerupKey = `${spText}|${ocText}`;
-    if (powerupKey !== lastPowerupKey) {
-      lastPowerupKey = powerupKey;
-      powerupStripEl.innerHTML = "";
-      if (spText) {
-        const pill = document.createElement("div");
-        pill.className = "powerup-pill spread";
-        pill.textContent = `TRIPLE ${spText}s`;
-        powerupStripEl.appendChild(pill);
-      }
-      if (ocText) {
-        const pill = document.createElement("div");
-        pill.className = "powerup-pill overcharge";
-        pill.textContent = `OVERCHARGE ${ocText}s`;
-        powerupStripEl.appendChild(pill);
-      }
-    }
-  }
-
-  function updateBackground(dt) {
-    const pxOffset = (player.x - width * 0.5) * 0.015;
-    const pyOffset = (player.y - height * 0.5) * 0.015;
-    for (const s of stars) {
-      s.twinkle += dt * (1.2 + s.layer);
-      s.y += dt * (10 * s.layer);
-      if (s.y > height + 4) {
-        s.y = -4;
-        s.x = Math.random() * width;
-      }
-      s.drawX = s.x - pxOffset * s.layer;
-      s.drawY = s.y - pyOffset * s.layer;
-    }
-  }
-
-  function updateAttract(dt) {
-    elapsed += dt;
-    updateBackground(dt);
-    // Gentle orbiting demo ship on the start screen
-    const cx = width * 0.5;
-    const cy = height * 0.5;
-    const t = elapsed * 0.45;
-    const tx = cx + Math.cos(t) * Math.min(260, width * 0.3);
-    const ty = cy + Math.sin(t * 1.6) * Math.min(130, height * 0.22);
-    player.angle = Math.atan2(ty - player.y, tx - player.x);
-    player.x += (tx - player.x) * Math.min(1, dt * 3);
-    player.y += (ty - player.y) * Math.min(1, dt * 3);
-    player.thrusterPhase += dt * 18;
-    if (Math.random() < 0.4) {
-      particles.push({
-        x: player.x - Math.cos(player.angle) * 18,
-        y: player.y - Math.sin(player.angle) * 18,
-        vx: -Math.cos(player.angle) * rand(40, 100) + rand(-18, 18),
-        vy: -Math.sin(player.angle) * rand(40, 100) + rand(-18, 18),
-        r: rand(1.4, 3),
-        color: "#4ef2ff",
-        life: 0.36,
-        maxLife: 0.36,
-        drag: 0.94,
-      });
-    }
-    updateEffects(dt);
-  }
-
-  function updateEffects(dt) {
-    for (let i = particles.length - 1; i >= 0; i--) {
-      const p = particles[i];
-      p.life -= dt;
-      if (p.life <= 0) {
-        particles.splice(i, 1);
-        continue;
-      }
-      p.vx *= Math.pow(p.drag, dt * 60);
-      p.vy *= Math.pow(p.drag, dt * 60);
-      p.x += p.vx * dt;
-      p.y += p.vy * dt;
-    }
-
-    for (let i = shockwaves.length - 1; i >= 0; i--) {
-      const s = shockwaves[i];
+    for (let i = splashes.length - 1; i >= 0; i--) {
+      const s = splashes[i];
       s.life -= dt;
-      if (s.life <= 0) {
-        shockwaves.splice(i, 1);
-        continue;
-      }
-      const p = 1 - s.life / s.maxLife;
-      s.r = s.maxR * (1 - Math.pow(1 - p, 3));
+      s.vy += 290 * dt;
+      s.x += s.vx * dt;
+      s.y += s.vy * dt;
+      if (s.life <= 0) splashes.splice(i, 1);
     }
 
-    for (let i = afterimages.length - 1; i >= 0; i--) {
-      const a = afterimages[i];
-      a.life -= dt;
-      if (a.life <= 0) afterimages.splice(i, 1);
+    // Gentle wind chimes on gust
+    if (gustBoost > 2 && Math.random() < dt * 2.4) {
+      audio.chime(gustBoost / 8);
     }
 
-    for (let i = popups.length - 1; i >= 0; i--) {
-      const pop = popups[i];
-      pop.life -= dt;
-      if (pop.life <= 0) {
-        popups.splice(i, 1);
-        continue;
-      }
-      pop.y += pop.vy * dt;
-      pop.vy *= Math.pow(0.95, dt * 60);
-    }
-
-    if (shakeMag > 0) {
-      shakeX = rand(-shakeMag, shakeMag);
-      shakeY = rand(-shakeMag, shakeMag);
-      shakeMag = Math.max(0, shakeMag - dt * 36);
-    } else {
-      shakeX = 0;
-      shakeY = 0;
-    }
-
-    if (flashAlpha > 0) {
-      flashAlpha = Math.max(0, flashAlpha - dt * 1.1);
-    }
+    audio.update(windSpeed, cascadeNorm);
+    updateUI();
   }
 
-  function updateGame(dt) {
-    elapsed += dt;
-    updateBackground(dt);
+  function updateUI() {
+    metricWind.textContent = `${windSpeed.toFixed(1)} m/s`;
+    metricRpm.textContent = `${Math.round(Math.abs((gearOmega * 60) / (Math.PI * 2)))}`;
+    metricLevel.textContent = `${Math.round(upperLevel * 100)}%`;
+    metricPower.textContent = `${powerOutW} W`;
 
-    // Hitstop freeze frame for juicy impacts
-    if (hitstop > 0) {
-      hitstop -= dt;
-      updateEffects(dt * 0.3);
-      return;
-    }
+    barWind.style.width = `${clamp((powerWindW / 620) * 100, 0, 100)}%`;
+    barStrips.style.width = `${clamp((powerStripsW / 350) * 100, 0, 100)}%`;
+    barGears.style.width = `${clamp((powerGearsW / 300) * 100, 0, 100)}%`;
+    barWater.style.width = `${clamp(upperLevel * 100, 0, 100)}%`;
+    barOut.style.width = `${clamp((powerOutW / 180) * 100, 0, 100)}%`;
 
-    // Timers
-    if (player.invulnTimer > 0) player.invulnTimer -= dt;
-    if (player.dashCooldown > 0) player.dashCooldown = Math.max(0, player.dashCooldown - dt);
-    if (player.fireCooldown > 0) player.fireCooldown -= dt;
-    if (player.spreadTimer > 0) player.spreadTimer = Math.max(0, player.spreadTimer - dt);
-    if (player.overchargeTimer > 0) player.overchargeTimer = Math.max(0, player.overchargeTimer - dt);
-    if (player.recoil > 0) player.recoil = Math.max(0, player.recoil - dt * 28);
-    player.thrusterPhase += dt * 24;
+    valWindW.textContent = `${Math.round(powerWindW)}W`;
+    valStripsW.textContent = `${Math.round(powerStripsW)}W`;
+    valGearsW.textContent = `${Math.round(powerGearsW)}W`;
+    valWaterJ.textContent = `${Math.round(energyStoredJ)}J`;
+    valOutW.textContent = `${powerOutW}W`;
 
-    if (combo > 1) {
-      comboTimer -= dt;
-      if (comboTimer <= 0) {
-        combo = 1;
-        comboTimer = 0;
-      }
-    }
-
-    // Player movement
-    if (player.dashActiveTimer > 0) {
-      player.dashActiveTimer -= dt;
-      const dashSpeed = 860;
-      player.vx = player.dashDirX * dashSpeed;
-      player.vy = player.dashDirY * dashSpeed;
-      afterimages.push({
-        x: player.x,
-        y: player.y,
-        angle: player.angle,
-        life: 0.22,
-        maxLife: 0.22,
-      });
-    } else {
-      let ix = 0;
-      let iy = 0;
-      if (keys.has("KeyW") || keys.has("ArrowUp")) iy -= 1;
-      if (keys.has("KeyS") || keys.has("ArrowDown")) iy += 1;
-      if (keys.has("KeyA") || keys.has("ArrowLeft")) ix -= 1;
-      if (keys.has("KeyD") || keys.has("ArrowRight")) ix += 1;
-
-      if (ix !== 0 || iy !== 0) {
-        const len = Math.hypot(ix, iy);
-        ix /= len;
-        iy /= len;
-        const accel = 2250;
-        player.vx += ix * accel * dt;
-        player.vy += iy * accel * dt;
-      } else if (pointer.touchId !== null) {
-        const dx = pointer.x - player.x;
-        const dy = pointer.y - player.y;
-        const d = Math.hypot(dx, dy);
-        if (d > 14) {
-          player.vx += (dx / d) * 1900 * dt;
-          player.vy += (dy / d) * 1900 * dt;
-        }
-      }
-
-      const damping = Math.pow(0.0014, dt);
-      player.vx *= damping;
-      player.vy *= damping;
-
-      const maxSpeed = 420;
-      const spd = Math.hypot(player.vx, player.vy);
-      if (spd > maxSpeed) {
-        player.vx = (player.vx / spd) * maxSpeed;
-        player.vy = (player.vy / spd) * maxSpeed;
-      }
-    }
-
-    player.x = clamp(player.x + player.vx * dt, player.radius + 10, width - player.radius - 10);
-    player.y = clamp(player.y + player.vy * dt, player.radius + 10, height - player.radius - 10);
-
-    // Thruster exhaust
-    if (Math.hypot(player.vx, player.vy) > 60 && Math.random() < 0.72) {
-      particles.push({
-        x: player.x - Math.cos(player.angle) * 17,
-        y: player.y - Math.sin(player.angle) * 17,
-        vx: -Math.cos(player.angle) * rand(60, 140) + rand(-25, 25),
-        vy: -Math.sin(player.angle) * rand(60, 140) + rand(-25, 25),
-        r: rand(1.4, 3.2),
-        color: player.dashActiveTimer > 0 ? "#ffffff" : player.overchargeTimer > 0 ? "#ffcf5c" : "#4ef2ff",
-        life: 0.24,
-        maxLife: 0.24,
-        drag: 0.92,
-      });
-    }
-
-    // Aiming
-    let targetAngle = player.angle;
-    if (pointer.moved && pointer.touchId === null) {
-      targetAngle = Math.atan2(pointer.y - player.y, pointer.x - player.x);
-    } else {
-      const autoAngle = findNearestEnemyAngle();
-      if (autoAngle !== null) {
-        targetAngle = autoAngle;
-      } else if (Math.hypot(player.vx, player.vy) > 40) {
-        targetAngle = Math.atan2(player.vy, player.vx);
-      }
-    }
-    player.angle += angleDiff(player.angle, targetAngle) * Math.min(1, dt * 20);
-
-    // Shooting
-    const wantsFire = autoFire || pointer.down || keys.has("Space");
-    if (wantsFire && player.fireCooldown <= 0) {
-      fireBullets();
-    }
-
-    // Wave spawning
-    if (waveRemainingToSpawn > 0) {
-      waveSpawnTimer -= dt;
-      if (waveSpawnTimer <= 0) {
-        spawnEnemy();
-        waveRemainingToSpawn -= 1;
-        const baseInterval = Math.max(0.32, 1.15 - wave * 0.085);
-        waveSpawnTimer = rand(baseInterval * 0.72, baseInterval * 1.18);
-      }
-    } else if (enemies.length === 0) {
-      if (waveIntermission === 0) {
-        waveIntermission = 1.5;
-        const waveBonus = 250 * wave;
-        score += waveBonus;
-        spawnPopup(width * 0.5, height * 0.36, `WAVE CLEAR +${waveBonus}`, "#4dffb8", 20);
-      } else {
-        waveIntermission -= dt;
-        if (waveIntermission <= 0) {
-          startWave(wave + 1);
-        }
-      }
-    }
-
-    // Bullets
-    for (let i = bullets.length - 1; i >= 0; i--) {
-      const b = bullets[i];
-      b.x += b.vx * dt;
-      b.y += b.vy * dt;
-      b.life -= dt;
-      if (b.life <= 0 || b.x < -30 || b.x > width + 30 || b.y < -30 || b.y > height + 30) {
-        bullets.splice(i, 1);
-        continue;
-      }
-
-      let hit = false;
-      for (let j = enemies.length - 1; j >= 0; j--) {
-        const e = enemies[j];
-        const hitR = e.radius + b.r + 2;
-        if (distSq(b.x, b.y, e.x, e.y) <= hitR * hitR) {
-          if (damageEnemy(e, b.damage, b.x, b.y)) {
-            enemies.splice(j, 1);
-          }
-          hit = true;
-          break;
-        }
-      }
-      if (hit) bullets.splice(i, 1);
-    }
-
-    // Enemies
-    for (let i = enemies.length - 1; i >= 0; i--) {
-      const e = enemies[i];
-      if (e.hitFlash > 0) e.hitFlash -= dt;
-      const dx = player.x - e.x;
-      const dy = player.y - e.y;
-      const d = Math.hypot(dx, dy) || 1;
-      const nx = dx / d;
-      const ny = dy / d;
-
-      if (e.type === "drifter") {
-        e.wobble += dt * 3.2;
-        const perpX = -ny;
-        const perpY = nx;
-        const waveAmt = Math.sin(e.wobble) * 0.48;
-        e.vx = (nx + perpX * waveAmt) * e.speed;
-        e.vy = (ny + perpY * waveAmt) * e.speed;
-        e.x += e.vx * dt;
-        e.y += e.vy * dt;
-        e.angle = Math.atan2(e.vy, e.vx);
-      } else if (e.type === "splitter") {
-        e.vx = nx * e.speed;
-        e.vy = ny * e.speed;
-        e.x += e.vx * dt;
-        e.y += e.vy * dt;
-        e.angle += e.spin * dt;
-      } else if (e.type === "spark") {
-        e.vx += (nx * e.speed - e.vx) * Math.min(1, dt * 3.5);
-        e.vy += (ny * e.speed - e.vy) * Math.min(1, dt * 3.5);
-        e.x += e.vx * dt;
-        e.y += e.vy * dt;
-        e.angle = Math.atan2(e.vy, e.vx);
-      } else if (e.type === "lancer") {
-        e.phaseTimer -= dt;
-        if (e.phase === "approach") {
-          e.vx = nx * e.speed;
-          e.vy = ny * e.speed;
-          e.x += e.vx * dt;
-          e.y += e.vy * dt;
-          e.angle = Math.atan2(ny, nx);
-          if (e.phaseTimer <= 0 && d < 520) {
-            e.phase = "charge";
-            e.phaseTimer = 0.68;
-            e.aimAngle = Math.atan2(ny, nx);
-          }
-        } else if (e.phase === "charge") {
-          // Track subtly for first half of charge, then lock
-          if (e.phaseTimer > 0.28) {
-            e.aimAngle += angleDiff(e.aimAngle, Math.atan2(ny, nx)) * Math.min(1, dt * 6);
-          }
-          e.angle = e.aimAngle;
-          if (e.phaseTimer <= 0) {
-            e.phase = "dash";
-            e.phaseTimer = 0.5;
-            e.vx = Math.cos(e.aimAngle) * e.dashSpeed;
-            e.vy = Math.sin(e.aimAngle) * e.dashSpeed;
-          }
-        } else if (e.phase === "dash") {
-          e.x += e.vx * dt;
-          e.y += e.vy * dt;
-          if (Math.random() < 0.85) {
-            particles.push({
-              x: e.x,
-              y: e.y,
-              vx: -e.vx * 0.1 + rand(-25, 25),
-              vy: -e.vy * 0.1 + rand(-25, 25),
-              r: rand(2, 3.8),
-              color: "#b67bff",
-              life: 0.22,
-              maxLife: 0.22,
-              drag: 0.9,
-            });
-          }
-          if (e.phaseTimer <= 0) {
-            e.phase = "approach";
-            e.phaseTimer = rand(1.1, 1.9);
-          }
-        }
-      }
-
-      // Soft separation between enemies so they don't stack into a single blob
-      for (let k = i - 1; k >= 0; k--) {
-        const o = enemies[k];
-        const sx = e.x - o.x;
-        const sy = e.y - o.y;
-        const minDist = e.radius + o.radius + 4;
-        const d2 = sx * sx + sy * sy;
-        if (d2 > 0.01 && d2 < minDist * minDist) {
-          const dist = Math.sqrt(d2);
-          const push = (minDist - dist) * 0.35;
-          const px = (sx / dist) * push;
-          const py = (sy / dist) * push;
-          e.x += px;
-          e.y += py;
-          o.x -= px;
-          o.y -= py;
-        }
-      }
-
-      // Player collision
-      const colR = player.radius + e.radius - 4;
-      if (distSq(player.x, player.y, e.x, e.y) <= colR * colR) {
-        if (player.dashActiveTimer > 0) {
-          // Dashing slices harmlessly through enemies with a spark burst
-          spawnParticles(e.x, e.y, "#4ef2ff", 6, 40, 140, 1.5, 3, 0.24);
-        } else {
-          damagePlayer();
-          if (gameState !== STATE.PLAYING) return;
-        }
-      }
-    }
-
-    // Powerups
-    for (let i = powerups.length - 1; i >= 0; i--) {
-      const pu = powerups[i];
-      pu.bob += dt * 4.2;
-      pu.life -= dt;
-      if (pu.life <= 0) {
-        powerups.splice(i, 1);
-        continue;
-      }
-
-      // Subtle magnetic pull when player gets close
-      const dx = player.x - pu.x;
-      const dy = player.y - pu.y;
-      const d = Math.hypot(dx, dy);
-      if (d < 130 && d > 1) {
-        pu.x += (dx / d) * 210 * dt;
-        pu.y += (dy / d) * 210 * dt;
-      }
-      if (d <= player.radius + pu.r + 6) {
-        applyPowerup(pu.kind);
-        powerups.splice(i, 1);
-      }
-    }
-
-    updateEffects(dt);
-    updateHud();
+    updateInspectorLive();
   }
 
-  function renderBackground() {
-    ctx.clearRect(0, 0, width, height);
+  // ===== RENDERING =====
 
-    // Subtle cosmic grid
-    ctx.save();
-    ctx.strokeStyle = "rgba(110, 168, 255, 0.045)";
-    ctx.lineWidth = 1;
-    const grid = 64;
-    const ox = -((player.x - width * 0.5) * 0.06) % grid;
-    const oy = -((player.y - height * 0.5) * 0.06) % grid;
+  function drawSkyAndBackdrop() {
+    // Full-viewport sunlit coastal sky gradient
+    const sky = ctx.createLinearGradient(0, 0, 0, viewH);
+    const warm = clamp((windSpeed - 12) / 10, 0, 1);
+    sky.addColorStop(0, warm > 0.3 ? "#53b0f5" : "#62c1ff");
+    sky.addColorStop(0.55, "#c6ecff");
+    sky.addColorStop(1, "#fff6e2");
+    ctx.fillStyle = sky;
+    ctx.fillRect(0, 0, viewW, viewH);
+
+    // Sun glow in upper-left background
+    const sunX = stageX + 95 * stageScale;
+    const sunY = stageY + 72 * stageScale;
+    const sunGrad = ctx.createRadialGradient(sunX, sunY, 8 * stageScale, sunX, sunY, 190 * stageScale);
+    sunGrad.addColorStop(0, "rgba(255, 250, 214, 0.95)");
+    sunGrad.addColorStop(0.28, "rgba(255, 234, 156, 0.42)");
+    sunGrad.addColorStop(1, "rgba(255, 234, 156, 0)");
+    ctx.fillStyle = sunGrad;
     ctx.beginPath();
-    for (let x = ox - grid; x < width + grid; x += grid) {
-      ctx.moveTo(x, 0);
-      ctx.lineTo(x, height);
+    ctx.arc(sunX, sunY, 190 * stageScale, 0, Math.PI * 2);
+    ctx.fill();
+  }
+
+  function drawStageEnvironment() {
+    // Soft stylized clouds
+    for (const c of clouds) {
+      ctx.save();
+      ctx.translate(c.x, c.y);
+      ctx.scale(c.s, c.s);
+      ctx.fillStyle = "rgba(255, 255, 255, 0.82)";
+      ctx.beginPath();
+      ctx.arc(0, 0, 26, 0, Math.PI * 2);
+      ctx.arc(28, -8, 22, 0, Math.PI * 2);
+      ctx.arc(52, 2, 19, 0, Math.PI * 2);
+      ctx.arc(-24, 6, 18, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.restore();
     }
-    for (let y = oy - grid; y < height + grid; y += grid) {
-      ctx.moveTo(0, y);
-      ctx.lineTo(width, y);
-    }
+
+    // Distant rolling colorful pastel hills
+    ctx.fillStyle = "#b9e4d8";
+    ctx.beginPath();
+    ctx.moveTo(-260, FLOOR_Y);
+    ctx.quadraticCurveTo(180, 420, 560, 510);
+    ctx.quadraticCurveTo(960, 405, 1540, FLOOR_Y);
+    ctx.lineTo(-260, FLOOR_Y);
+    ctx.fill();
+
+    ctx.fillStyle = "#8ccdbb";
+    ctx.beginPath();
+    ctx.moveTo(-260, FLOOR_Y);
+    ctx.quadraticCurveTo(280, 465, 690, 525);
+    ctx.quadraticCurveTo(1060, 445, 1540, FLOOR_Y);
+    ctx.lineTo(-260, FLOOR_Y);
+    ctx.fill();
+
+    // Background hanging metallic spinner garland
+    ctx.save();
+    ctx.strokeStyle = "rgba(23, 48, 66, 0.18)";
+    ctx.lineWidth = 1.6;
+    ctx.beginPath();
+    ctx.moveTo(270, 128);
+    ctx.quadraticCurveTo(585, 178, 882, 132);
     ctx.stroke();
+    for (let i = 0; i < garlandSpinners.length; i++) {
+      const sp = garlandSpinners[i];
+      ctx.save();
+      ctx.translate(sp.x, sp.y);
+      ctx.rotate(mainGearAngle * (1.8 + (i % 3) * 0.35));
+      ctx.fillStyle = sp.color;
+      ctx.globalAlpha = 0.72;
+      for (let k = 0; k < 4; k++) {
+        ctx.rotate(Math.PI / 2);
+        ctx.beginPath();
+        ctx.ellipse(sp.r * 0.48, 0, sp.r * 0.48, sp.r * 0.18, 0.3, 0, Math.PI * 2);
+        ctx.fill();
+      }
+      ctx.fillStyle = "#ffffff";
+      ctx.beginPath();
+      ctx.arc(0, 0, 3.2, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.restore();
+    }
     ctx.restore();
 
-    // Soft nebula blooms
-    for (const orb of nebulaOrbs) {
-      const cx = width * orb.rx + Math.sin(elapsed * orb.speed + orb.phase) * 35;
-      const cy = height * orb.ry + Math.cos(elapsed * orb.speed * 0.9 + orb.phase) * 26;
-      const grad = ctx.createRadialGradient(cx, cy, 0, cx, cy, orb.r);
-      grad.addColorStop(0, orb.color);
-      grad.addColorStop(1, "transparent");
-      ctx.fillStyle = grad;
+    // Subtle wind streamlines
+    ctx.save();
+    ctx.lineCap = "round";
+    for (const w of windStreaks) {
+      const alpha = w.alpha * clamp(windSpeed / 12, 0.08, 1);
+      ctx.strokeStyle = `rgba(255, 255, 255, ${alpha.toFixed(3)})`;
+      ctx.lineWidth = 2 + (windSpeed / 20) * 1.6;
       ctx.beginPath();
-      ctx.arc(cx, cy, orb.r, 0, Math.PI * 2);
-      ctx.fill();
+      const yOff = Math.sin(w.wave) * 7;
+      ctx.moveTo(w.x, w.y + yOff);
+      ctx.bezierCurveTo(
+        w.x + w.len * 0.33 * windDir,
+        w.y - yOff,
+        w.x + w.len * 0.66 * windDir,
+        w.y + yOff * 1.2,
+        w.x + w.len * windDir,
+        w.y
+      );
+      ctx.stroke();
     }
+    ctx.restore();
 
-    // Parallax starfield
-    for (const s of stars) {
-      const alpha = 0.45 + 0.45 * Math.sin(s.twinkle);
-      ctx.globalAlpha = alpha;
-      ctx.fillStyle = s.color;
-      ctx.beginPath();
-      ctx.arc(s.drawX ?? s.x, s.drawY ?? s.y, s.r, 0, Math.PI * 2);
-      ctx.fill();
+    // Architectural drafting floor deck
+    const deckGrad = ctx.createLinearGradient(0, FLOOR_Y, 0, STAGE_H + 140);
+    deckGrad.addColorStop(0, "#f5efe1");
+    deckGrad.addColorStop(1, "#ddd3bf");
+    ctx.fillStyle = deckGrad;
+    ctx.fillRect(-500, FLOOR_Y, STAGE_W + 1000, 360);
+
+    // Top deck trim
+    ctx.fillStyle = "#2b4a5e";
+    ctx.fillRect(-500, FLOOR_Y, STAGE_W + 1000, 7);
+
+    // Blueprint ruler ticks along the deck
+    ctx.strokeStyle = "rgba(23, 48, 66, 0.12)";
+    ctx.lineWidth = 1;
+    ctx.beginPath();
+    for (let x = -200; x <= STAGE_W + 200; x += 40) {
+      ctx.moveTo(x, FLOOR_Y + 7);
+      ctx.lineTo(x, FLOOR_Y + (x % 120 === 0 ? 22 : 14));
     }
-    ctx.globalAlpha = 1;
+    ctx.stroke();
+
+    // Ground contact shadows beneath sculptures
+    ctx.fillStyle = "rgba(23, 48, 66, 0.12)";
+    ctx.beginPath();
+    ctx.ellipse(TOWER_X, FLOOR_Y + 8, 92, 10, 0, 0, Math.PI * 2);
+    ctx.ellipse(545, FLOOR_Y + 8, 195, 10, 0, 0, Math.PI * 2);
+    ctx.ellipse(982, FLOOR_Y + 8, 224, 10, 0, 0, Math.PI * 2);
+    ctx.fill();
   }
 
-  function renderPlayer(x, y, angle, alpha = 1, ghost = false) {
+  function drawHighlightHalo(partId) {
+    if (hoveredPart !== partId && selectedPart !== partId) return;
+    const p = PARTS.find((item) => item.id === partId);
+    if (!p) return;
+    ctx.save();
+    ctx.strokeStyle = p.color;
+    ctx.fillStyle = p.color + "18";
+    ctx.lineWidth = selectedPart === partId ? 3.2 : 2.4;
+    ctx.setLineDash([8, 6]);
+    ctx.beginPath();
+    ctx.roundRect(p.x - 4, p.y - 4, p.w + 8, p.h + 8, 18);
+    ctx.fill();
+    ctx.stroke();
+    ctx.restore();
+  }
+
+  function drawDriveBeltAndFrames() {
+    // Structural bridge truss supporting Upper Tank
+    ctx.save();
+    ctx.strokeStyle = "#d16838";
+    ctx.lineWidth = 7;
+    ctx.lineCap = "round";
+    // Legs down to deck
+    ctx.beginPath();
+    ctx.moveTo(896, UPPER_TANK.y + UPPER_TANK.h);
+    ctx.lineTo(896, LOWER_TANK.y);
+    ctx.moveTo(1048, UPPER_TANK.y + UPPER_TANK.h);
+    ctx.lineTo(1048, LOWER_TANK.y);
+    ctx.stroke();
+    // Diagonal bracing
+    ctx.strokeStyle = "#e8a838";
+    ctx.lineWidth = 3.5;
+    ctx.beginPath();
+    ctx.moveTo(896, UPPER_TANK.y + UPPER_TANK.h + 10);
+    ctx.lineTo(1048, LOWER_TANK.y - 8);
+    ctx.moveTo(1048, UPPER_TANK.y + UPPER_TANK.h + 10);
+    ctx.lineTo(896, LOWER_TANK.y - 8);
+    ctx.stroke();
+
+    // Platform shelf under upper tank
+    ctx.fillStyle = "#2b4a5e";
+    ctx.beginPath();
+    ctx.roundRect(UPPER_TANK.x - 10, UPPER_TANK.y + UPPER_TANK.h, UPPER_TANK.w + 20, 14, 5);
+    ctx.fill();
+
+    // Gear train structural pedestal frame
+    ctx.strokeStyle = "#2b4a5e";
+    ctx.lineWidth = 8;
+    ctx.beginPath();
+    ctx.moveTo(392, FLOOR_Y);
+    ctx.lineTo(430, 412);
+    ctx.lineTo(525, 373);
+    ctx.lineTo(604, 436);
+    ctx.lineTo(720, 428);
+    ctx.lineTo(744, FLOOR_Y);
+    ctx.moveTo(604, 436);
+    ctx.lineTo(604, FLOOR_Y);
+    ctx.stroke();
+
+    // Plinths
+    ctx.fillStyle = "#e07a5f";
+    ctx.beginPath();
+    ctx.roundRect(352, FLOOR_Y - 22, 410, 22, 8);
+    ctx.fill();
+    ctx.fillStyle = "#3d5a80";
+    ctx.beginPath();
+    ctx.roundRect(148, FLOOR_Y - 24, 134, 24, 8);
+    ctx.fill();
+
+    // Drive belt connecting Tower Hub (215, 385) -> Gear 1 (430, 412)
+    ctx.strokeStyle = "#23394a";
+    ctx.lineWidth = 6;
+    ctx.beginPath();
+    ctx.moveTo(TOWER_X, 368);
+    ctx.lineTo(430, 386);
+    ctx.moveTo(TOWER_X, 404);
+    ctx.lineTo(430, 436);
+    ctx.stroke();
+
+    // Animated belt tension dashes
+    ctx.strokeStyle = "#ffcf5c";
+    ctx.lineWidth = 2.5;
+    ctx.setLineDash([8, 12]);
+    ctx.lineDashOffset = -beltPhase;
+    ctx.beginPath();
+    ctx.moveTo(TOWER_X, 368);
+    ctx.lineTo(430, 386);
+    ctx.lineDashOffset = beltPhase;
+    ctx.moveTo(TOWER_X, 404);
+    ctx.lineTo(430, 436);
+    ctx.stroke();
+    ctx.setLineDash([]);
+
+    // Tower Drive Pulley
+    ctx.fillStyle = "#415e73";
+    ctx.beginPath();
+    ctx.arc(TOWER_X, 386, 20, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.strokeStyle = "#e8a838";
+    ctx.lineWidth = 3;
+    ctx.stroke();
+    ctx.restore();
+  }
+
+  function getStripGradient(mat, x1, y1, x2, y2, shimmer) {
+    const g = ctx.createLinearGradient(x1, y1, x2, y2);
+    const s = 0.25 + 0.5 * (0.5 + 0.5 * Math.sin(shimmer));
+    if (mat === "gold") {
+      g.addColorStop(0, "#b87a1d");
+      g.addColorStop(clamp(s, 0.1, 0.9), "#fff0a8");
+      g.addColorStop(1, "#c78823");
+    } else if (mat === "copper") {
+      g.addColorStop(0, "#8f3f1c");
+      g.addColorStop(clamp(s, 0.1, 0.9), "#ffbe99");
+      g.addColorStop(1, "#a64c24");
+    } else if (mat === "teal") {
+      g.addColorStop(0, "#0b6e78");
+      g.addColorStop(clamp(s, 0.1, 0.9), "#a6fff6");
+      g.addColorStop(1, "#148f9c");
+    } else {
+      g.addColorStop(0, "#6c8496");
+      g.addColorStop(clamp(s, 0.1, 0.9), "#f8fdff");
+      g.addColorStop(1, "#829cb0");
+    }
+    return g;
+  }
+
+  function drawWindTower() {
+    // Tall sculptural steel mast
+    const mastGrad = ctx.createLinearGradient(TOWER_X - 14, 0, TOWER_X + 14, 0);
+    mastGrad.addColorStop(0, "#4f6d82");
+    mastGrad.addColorStop(0.5, "#9bb3c4");
+    mastGrad.addColorStop(1, "#375163");
+    ctx.fillStyle = mastGrad;
+    ctx.beginPath();
+    ctx.roundRect(TOWER_X - 10, ROTOR_Y - 12, 20, FLOOR_Y - 22 - (ROTOR_Y - 12), 6);
+    ctx.fill();
+
+    // Sweeping flexing metallic strips attached along the tower head
+    const flexAmount = clamp(windSpeed / 16, 0.08, 1.35) * windDir;
+    for (let i = 0; i < strips.length; i++) {
+      const st = strips[i];
+      const wave = Math.sin(elapsed * st.freq * (0.6 + windSpeed * 0.1) + st.phase);
+      const sway = (flexAmount * 36) + wave * (10 + windSpeed * 1.4);
+      const tipX = TOWER_X + Math.cos(st.baseAngle) * st.len * 0.55 + sway;
+      const tipY = ROTOR_Y + Math.sin(st.baseAngle) * st.len * 0.85 - Math.abs(wave) * 14;
+      const cpX = TOWER_X + sway * 0.45 + Math.cos(st.baseAngle - 0.5) * 44;
+      const cpY = ROTOR_Y + Math.sin(st.baseAngle) * 34 - 28;
+
+      ctx.save();
+      ctx.strokeStyle = getStripGradient(st.mat, TOWER_X, ROTOR_Y, tipX, tipY, elapsed * 2.5 + st.phase);
+      ctx.lineWidth = st.w * (0.72 + 0.28 * Math.cos(elapsed * 2 + st.phase));
+      ctx.lineCap = "round";
+      ctx.shadowColor = "rgba(23, 48, 66, 0.18)";
+      ctx.shadowBlur = 8;
+      ctx.shadowOffsetY = 4;
+      ctx.beginPath();
+      ctx.moveTo(TOWER_X, ROTOR_Y + (i - 3) * 10);
+      ctx.quadraticCurveTo(cpX, cpY, tipX, tipY);
+      ctx.stroke();
+
+      // Specular metallic pinstripe highlight
+      ctx.shadowColor = "transparent";
+      ctx.strokeStyle = "rgba(255, 255, 255, 0.65)";
+      ctx.lineWidth = 2.2;
+      ctx.beginPath();
+      ctx.moveTo(TOWER_X, ROTOR_Y + (i - 3) * 10 - 2);
+      ctx.quadraticCurveTo(cpX, cpY - 2, tipX, tipY - 2);
+      ctx.stroke();
+      ctx.restore();
+    }
+
+    // Spinning 6-blade kinetic wind rotor with metallic curved blades
+    ctx.save();
+    ctx.translate(TOWER_X, ROTOR_Y);
+    ctx.rotate(rotorAngle);
+    for (let i = 0; i < 6; i++) {
+      ctx.rotate((Math.PI * 2) / 6);
+      const bGrad = ctx.createLinearGradient(0, -10, 92, 16);
+      bGrad.addColorStop(0, i % 2 === 0 ? "#476a82" : "#c76c38");
+      bGrad.addColorStop(0.55, i % 2 === 0 ? "#dcebf7" : "#ffd2a6");
+      bGrad.addColorStop(1, i % 2 === 0 ? "#1e9be6" : "#e8a838");
+      ctx.fillStyle = bGrad;
+      ctx.beginPath();
+      ctx.moveTo(0, -6);
+      ctx.quadraticCurveTo(46, -24, 96, -3);
+      ctx.quadraticCurveTo(54, 14, 0, 6);
+      ctx.closePath();
+      ctx.fill();
+      ctx.strokeStyle = "rgba(23, 48, 66, 0.25)";
+      ctx.lineWidth = 1.2;
+      ctx.stroke();
+    }
+    // Rotor hub cap
+    ctx.fillStyle = "#2b4a5e";
+    ctx.beginPath();
+    ctx.arc(0, 0, 18, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = "#ffcf5c";
+    ctx.beginPath();
+    ctx.arc(0, 0, 9, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
+
+    // Small weathervane flag at top of tower
+    ctx.save();
+    ctx.strokeStyle = "#2b4a5e";
+    ctx.lineWidth = 3;
+    ctx.beginPath();
+    ctx.moveTo(TOWER_X, ROTOR_Y - 12);
+    ctx.lineTo(TOWER_X, 118);
+    ctx.stroke();
+    ctx.fillStyle = "#e75c54";
+    ctx.beginPath();
+    const fWave = Math.sin(elapsed * (3 + windSpeed * 0.4)) * 5;
+    ctx.moveTo(TOWER_X, 120);
+    ctx.quadraticCurveTo(TOWER_X + 22 * windDir, 124 + fWave, TOWER_X + 42 * windDir, 130 - fWave);
+    ctx.lineTo(TOWER_X, 142);
+    ctx.closePath();
+    ctx.fill();
+    ctx.restore();
+  }
+
+  function drawGear(gear, angle) {
+    const { x, y, teeth, radius, color, rim, hub } = gear;
+    const outerR = radius + 8;
+    const innerR = radius - 6;
+
     ctx.save();
     ctx.translate(x, y);
     ctx.rotate(angle);
-    ctx.globalAlpha = alpha;
 
-    if (!ghost) {
-      // Thruster flame
-      const speedRatio = clamp(Math.hypot(player.vx, player.vy) / 420, 0.25, 1.3);
-      const flameLen = (14 + Math.sin(player.thrusterPhase) * 5) * speedRatio;
-      ctx.fillStyle = player.dashActiveTimer > 0 ? "#ffffff" : player.overchargeTimer > 0 ? "#ffcf5c" : "#4ef2ff";
-      ctx.beginPath();
-      ctx.moveTo(-12, -5);
-      ctx.lineTo(-12 - flameLen, 0);
-      ctx.lineTo(-12, 5);
-      ctx.closePath();
-      ctx.fill();
+    // Subtle drop shadow
+    ctx.shadowColor = "rgba(23, 48, 66, 0.22)";
+    ctx.shadowBlur = 10;
+    ctx.shadowOffsetY = 4;
 
-      ctx.shadowBlur = 18;
-      ctx.shadowColor = player.overchargeTimer > 0 ? "#ffcf5c" : "#4ef2ff";
-    }
-
-    const rShift = ghost ? 0 : -player.recoil;
-    ctx.translate(rShift, 0);
-
-    // Hull wings
-    ctx.fillStyle = ghost ? "#4ef2ff" : "#11213d";
-    ctx.strokeStyle = ghost ? "#4ef2ff" : player.overchargeTimer > 0 ? "#ffcf5c" : "#4ef2ff";
-    ctx.lineWidth = 2.2;
+    // Tooth outline
+    ctx.fillStyle = color;
+    ctx.strokeStyle = rim;
+    ctx.lineWidth = 2;
     ctx.beginPath();
-    ctx.moveTo(20, 0);
-    ctx.lineTo(-11, -14);
-    ctx.lineTo(-6, -4);
-    ctx.lineTo(-14, 0);
-    ctx.lineTo(-6, 4);
-    ctx.lineTo(-11, 14);
+    const step = (Math.PI * 2) / teeth;
+    for (let i = 0; i < teeth; i++) {
+      const a0 = i * step;
+      const a1 = a0 + step * 0.22;
+      const a2 = a0 + step * 0.48;
+      const a3 = a0 + step * 0.72;
+      if (i === 0) ctx.moveTo(Math.cos(a0) * innerR, Math.sin(a0) * innerR);
+      else ctx.lineTo(Math.cos(a0) * innerR, Math.sin(a0) * innerR);
+      ctx.lineTo(Math.cos(a1) * outerR, Math.sin(a1) * outerR);
+      ctx.lineTo(Math.cos(a2) * outerR, Math.sin(a2) * outerR);
+      ctx.lineTo(Math.cos(a3) * innerR, Math.sin(a3) * innerR);
+    }
     ctx.closePath();
     ctx.fill();
     ctx.stroke();
 
-    // Cockpit core
-    if (!ghost) {
-      ctx.fillStyle = "#eef5ff";
-      ctx.beginPath();
-      ctx.ellipse(2, 0, 5.5, 2.8, 0, 0, Math.PI * 2);
-      ctx.fill();
+    ctx.shadowColor = "transparent";
+
+    // Inner bevel circle
+    ctx.fillStyle = rim;
+    ctx.beginPath();
+    ctx.arc(0, 0, radius - 12, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Spokes cutouts (recessed light sky look)
+    const spokeCount = radius > 50 ? 6 : 4;
+    if (radius > 30) {
+      for (let k = 0; k < spokeCount; k++) {
+        const a = (k / spokeCount) * Math.PI * 2;
+        ctx.fillStyle = "#f2efe6";
+        ctx.beginPath();
+        ctx.arc(Math.cos(a) * (radius * 0.52), Math.sin(a) * (radius * 0.52), radius * 0.19, 0, Math.PI * 2);
+        ctx.fill();
+      }
     }
+
+    // Center hub + rivets
+    ctx.fillStyle = hub;
+    ctx.beginPath();
+    ctx.arc(0, 0, Math.max(10, radius * 0.22), 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = "#ffefc2";
+    ctx.beginPath();
+    ctx.arc(0, 0, Math.max(4, radius * 0.085), 0, Math.PI * 2);
+    ctx.fill();
+
+    // Rotation indicator stripe
+    ctx.strokeStyle = "#ffffff";
+    ctx.lineWidth = 2.6;
+    ctx.beginPath();
+    ctx.moveTo(0, 0);
+    ctx.lineTo(radius * 0.72, 0);
+    ctx.stroke();
 
     ctx.restore();
+  }
 
-    // Shield bubble
-    if (!ghost && player.shield) {
-      ctx.save();
-      ctx.translate(x, y);
-      const pulse = 1 + Math.sin(elapsed * 5.5) * 0.06;
-      ctx.strokeStyle = "rgba(77, 255, 184, 0.85)";
-      ctx.fillStyle = "rgba(77, 255, 184, 0.1)";
-      ctx.lineWidth = 2;
-      ctx.shadowBlur = 16;
-      ctx.shadowColor = "#4dffb8";
+  function drawGearTrainAndPump() {
+    for (const g of GEARS) {
+      drawGear(g, mainGearAngle * g.ratio);
+    }
+
+    // Eccentric crank pin on Steel Gear 4 driving the Piston Pump
+    const g4 = GEARS[3];
+    const g4Angle = mainGearAngle * g4.ratio;
+    const pinX = g4.x + Math.cos(g4Angle) * CRANK_RADIUS;
+    const pinY = g4.y + Math.sin(g4Angle) * CRANK_RADIUS;
+    const pistonY = 368 + Math.sin(g4Angle) * CRANK_RADIUS;
+
+    // Connecting rod
+    ctx.save();
+    ctx.strokeStyle = "#354f63";
+    ctx.lineWidth = 8;
+    ctx.lineCap = "round";
+    ctx.beginPath();
+    ctx.moveTo(pinX, pinY);
+    ctx.lineTo(PUMP_X, pistonY);
+    ctx.stroke();
+    ctx.strokeStyle = "#dce8f2";
+    ctx.lineWidth = 3;
+    ctx.beginPath();
+    ctx.moveTo(pinX, pinY);
+    ctx.lineTo(PUMP_X, pistonY);
+    ctx.stroke();
+
+    // Brass crank pin joint
+    ctx.fillStyle = "#e8a838";
+    ctx.strokeStyle = "#2b4a5e";
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.arc(pinX, pinY, 7, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+    ctx.restore();
+
+    // Riser pipe from Pump top to Upper Tank
+    ctx.save();
+    ctx.strokeStyle = "#2b4a5e";
+    ctx.lineWidth = 22;
+    ctx.lineJoin = "round";
+    ctx.lineCap = "round";
+    ctx.beginPath();
+    ctx.moveTo(PUMP_X, PUMP_TOP_Y);
+    ctx.lineTo(PUMP_X, 224);
+    ctx.lineTo(UPPER_TANK.x + 14, 224);
+    ctx.stroke();
+
+    ctx.strokeStyle = "#c9eff5";
+    ctx.lineWidth = 14;
+    ctx.beginPath();
+    ctx.moveTo(PUMP_X, PUMP_TOP_Y);
+    ctx.lineTo(PUMP_X, 224);
+    ctx.lineTo(UPPER_TANK.x + 14, 224);
+    ctx.stroke();
+
+    // Flowing water pulses inside riser pipe
+    const pPts = [
+      { x: PUMP_X, y: PUMP_TOP_Y },
+      { x: PUMP_X, y: 224 },
+      { x: UPPER_TANK.x + 14, y: 224 },
+    ];
+    for (const p of pipePulses) {
+      let px, py;
+      if (p.t < 0.5) {
+        const u = p.t / 0.5;
+        px = pPts[0].x;
+        py = pPts[0].y + (pPts[1].y - pPts[0].y) * u;
+      } else {
+        const u = (p.t - 0.5) / 0.5;
+        px = pPts[1].x + (pPts[2].x - pPts[1].x) * u;
+        py = pPts[1].y;
+      }
+      ctx.fillStyle = pumpFlowLpm > 0.4 ? "#19a7b8" : "rgba(25, 167, 184, 0.35)";
       ctx.beginPath();
-      ctx.arc(0, 0, 26 * pulse, 0, Math.PI * 2);
+      ctx.arc(px, py, 5.2, 0, Math.PI * 2);
       ctx.fill();
+    }
+    ctx.restore();
+
+    // Intake pipe into Lower Tank
+    ctx.fillStyle = "#2b4a5e";
+    ctx.fillRect(PUMP_X - 9, PUMP_BOT_Y - 2, 18, LOWER_TANK.y - PUMP_BOT_Y + 34);
+    ctx.fillStyle = "#76d5df";
+    ctx.fillRect(PUMP_X - 5, PUMP_BOT_Y - 2, 10, LOWER_TANK.y - PUMP_BOT_Y + 32);
+
+    // Glass Piston Pump Cylinder
+    const cylW = 48;
+    const cylH = PUMP_BOT_Y - PUMP_TOP_Y;
+    ctx.save();
+    ctx.fillStyle = "rgba(218, 245, 252, 0.72)";
+    ctx.strokeStyle = "#2b4a5e";
+    ctx.lineWidth = 3.5;
+    ctx.beginPath();
+    ctx.roundRect(PUMP_X - cylW / 2, PUMP_TOP_Y, cylW, cylH, 10);
+    ctx.fill();
+    ctx.stroke();
+
+    // Water inside cylinder
+    const waterH = Math.max(12, PUMP_BOT_Y - pistonY);
+    const wGrad = ctx.createLinearGradient(0, pistonY, 0, PUMP_BOT_Y);
+    wGrad.addColorStop(0, "rgba(46, 196, 182, 0.85)");
+    wGrad.addColorStop(1, "rgba(14, 154, 167, 0.92)");
+    ctx.fillStyle = wGrad;
+    ctx.beginPath();
+    ctx.roundRect(PUMP_X - cylW / 2 + 3, pistonY, cylW - 6, waterH - 3, 6);
+    ctx.fill();
+
+    // Moving piston head
+    ctx.fillStyle = "#d16838";
+    ctx.strokeStyle = "#2b4a5e";
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.roundRect(PUMP_X - cylW / 2 + 4, pistonY - 7, cylW - 8, 14, 4);
+    ctx.fill();
+    ctx.stroke();
+    // Brass pin
+    ctx.fillStyle = "#ffcf5c";
+    ctx.beginPath();
+    ctx.arc(PUMP_X, pistonY, 4.5, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
+  }
+
+  function drawTank(tank, level, slosh, bubbles, labelText) {
+    const { x, y, w, h } = tank;
+
+    ctx.save();
+    // Tank glass back tint
+    ctx.fillStyle = "rgba(232, 249, 255, 0.56)";
+    ctx.beginPath();
+    ctx.roundRect(x, y, w, h, 14);
+    ctx.fill();
+
+    // Clipped water body with sloshing sine wave surface
+    ctx.save();
+    ctx.beginPath();
+    ctx.roundRect(x + 3, y + 3, w - 6, h - 6, 11);
+    ctx.clip();
+
+    const waterTopY = y + h * (1 - level);
+    const wGrad = ctx.createLinearGradient(0, waterTopY, 0, y + h);
+    wGrad.addColorStop(0, "#41d3c9");
+    wGrad.addColorStop(0.5, "#19a7b8");
+    wGrad.addColorStop(1, "#0d7385");
+    ctx.fillStyle = wGrad;
+
+    ctx.beginPath();
+    ctx.moveTo(x, y + h);
+    for (let px = 0; px <= w; px += 12) {
+      const wave =
+        Math.sin(elapsed * 3.8 + px * 0.045) * 3.2 +
+        slosh * Math.cos((px / w) * Math.PI) * 14;
+      ctx.lineTo(x + px, waterTopY + wave);
+    }
+    ctx.lineTo(x + w, y + h);
+    ctx.closePath();
+    ctx.fill();
+
+    // Water surface foam highlight
+    ctx.strokeStyle = "rgba(255, 255, 255, 0.78)";
+    ctx.lineWidth = 2.6;
+    ctx.beginPath();
+    for (let px = 0; px <= w; px += 12) {
+      const wave =
+        Math.sin(elapsed * 3.8 + px * 0.045) * 3.2 +
+        slosh * Math.cos((px / w) * Math.PI) * 14;
+      if (px === 0) ctx.moveTo(x + px, waterTopY + wave);
+      else ctx.lineTo(x + px, waterTopY + wave);
+    }
+    ctx.stroke();
+
+    // Rising bubbles
+    ctx.fillStyle = "rgba(255, 255, 255, 0.45)";
+    for (const b of bubbles) {
+      const by = waterTopY + 6 + b.y * Math.max(0, y + h - waterTopY - 8);
+      if (by > waterTopY + 4 && by < y + h - 4) {
+        ctx.beginPath();
+        ctx.arc(x + b.x, by, b.r, 0, Math.PI * 2);
+        ctx.fill();
+      }
+    }
+    ctx.restore();
+
+    // Glass wall specular sheen
+    ctx.fillStyle = "rgba(255, 255, 255, 0.25)";
+    ctx.beginPath();
+    ctx.roundRect(x + 10, y + 10, 14, h - 20, 6);
+    ctx.fill();
+
+    // Metric graduation ticks on glass side
+    ctx.strokeStyle = "rgba(23, 48, 66, 0.42)";
+    ctx.lineWidth = 1.6;
+    ctx.beginPath();
+    for (let i = 1; i <= 4; i++) {
+      const ty = y + (h * i) / 5;
+      ctx.moveTo(x + w - 16, ty);
+      ctx.lineTo(x + w - 4, ty);
+    }
+    ctx.stroke();
+
+    // Thick glass rim border
+    ctx.strokeStyle = "#2b4a5e";
+    ctx.lineWidth = 4;
+    ctx.beginPath();
+    ctx.roundRect(x, y, w, h, 14);
+    ctx.stroke();
+
+    // Subtle percentage stamp inside top-left
+    ctx.fillStyle = "rgba(23, 48, 66, 0.72)";
+    ctx.font = "800 12px ui-monospace, Consolas, monospace";
+    ctx.fillText(`${Math.round(level * 100)}% ${labelText}`, x + 14, y + 22);
+    ctx.restore();
+  }
+
+  function drawSpillwayAndTurbine() {
+    const spoutX = UPPER_TANK.x + UPPER_TANK.w;
+    const spoutY = UPPER_TANK.y + 114;
+
+    // Spillway chute pipe
+    ctx.save();
+    ctx.strokeStyle = "#2b4a5e";
+    ctx.lineWidth = 18;
+    ctx.lineCap = "round";
+    ctx.beginPath();
+    ctx.moveTo(spoutX - 2, spoutY);
+    ctx.lineTo(spoutX + 38, spoutY + 14);
+    ctx.stroke();
+
+    ctx.strokeStyle = valveOpen ? "#52d5e0" : "#93a7b8";
+    ctx.lineWidth = 10;
+    ctx.beginPath();
+    ctx.moveTo(spoutX - 2, spoutY);
+    ctx.lineTo(spoutX + 38, spoutY + 14);
+    ctx.stroke();
+
+    // Valve wheel marker
+    ctx.fillStyle = valveOpen ? "#19a974" : "#e75c54";
+    ctx.strokeStyle = "#2b4a5e";
+    ctx.lineWidth = 2.2;
+    ctx.beginPath();
+    ctx.arc(spoutX + 18, spoutY - 8, 10, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+    ctx.restore();
+
+    // Falling water stream curtain behind/over wheel
+    if (valveOpen && upperLevel > 0.23) {
+      const flowThick = 6 + clamp(cascadeFlowLpm / 80, 0, 1) * 14;
+      const streamGrad = ctx.createLinearGradient(0, spoutY + 12, 0, LOWER_TANK.y + 40);
+      streamGrad.addColorStop(0, "rgba(77, 224, 232, 0.88)");
+      streamGrad.addColorStop(1, "rgba(18, 168, 184, 0.65)");
+      ctx.save();
+      ctx.strokeStyle = streamGrad;
+      ctx.lineWidth = flowThick;
+      ctx.lineCap = "round";
+      ctx.beginPath();
+      ctx.moveTo(spoutX + 36, spoutY + 14);
+      ctx.quadraticCurveTo(spoutX + 58, spoutY + 62, TURBINE.x - 10, LOWER_TANK.y + 26);
       ctx.stroke();
       ctx.restore();
     }
-  }
 
-  function renderEnemies() {
-    for (const e of enemies) {
-      // Lancer telegraph laser line
-      if (e.type === "lancer" && e.phase === "charge") {
-        ctx.save();
-        ctx.strokeStyle = "rgba(182, 123, 255, 0.72)";
-        ctx.lineWidth = 2;
-        ctx.setLineDash([8, 8]);
-        ctx.beginPath();
-        ctx.moveTo(e.x, e.y);
-        ctx.lineTo(e.x + Math.cos(e.aimAngle) * 520, e.y + Math.sin(e.aimAngle) * 520);
-        ctx.stroke();
-        ctx.restore();
-      }
-
-      ctx.save();
-      ctx.translate(e.x, e.y);
-      ctx.rotate(e.angle);
-
-      const fill = e.hitFlash > 0 ? "#ffffff" : "rgba(18, 20, 38, 0.88)";
-      ctx.fillStyle = fill;
-      ctx.strokeStyle = e.hitFlash > 0 ? "#ffffff" : e.color;
-      ctx.lineWidth = 2.4;
-      ctx.shadowBlur = 16;
-      ctx.shadowColor = e.color;
-
-      if (e.type === "drifter") {
-        const r = e.radius;
-        ctx.beginPath();
-        ctx.moveTo(r + 3, 0);
-        ctx.lineTo(0, r * 0.78);
-        ctx.lineTo(-r, 0);
-        ctx.lineTo(0, -r * 0.78);
-        ctx.closePath();
-        ctx.fill();
-        ctx.stroke();
-      } else if (e.type === "splitter") {
-        const r = e.radius;
-        ctx.beginPath();
-        for (let k = 0; k < 6; k++) {
-          const a = (k / 6) * Math.PI * 2;
-          const px = Math.cos(a) * r;
-          const py = Math.sin(a) * r;
-          if (k === 0) ctx.moveTo(px, py);
-          else ctx.lineTo(px, py);
-        }
-        ctx.closePath();
-        ctx.fill();
-        ctx.stroke();
-        // Inner glowing core
-        ctx.fillStyle = e.color;
-        ctx.beginPath();
-        ctx.arc(0, 0, 5.5, 0, Math.PI * 2);
-        ctx.fill();
-      } else if (e.type === "spark") {
-        const r = e.radius;
-        ctx.beginPath();
-        ctx.moveTo(r + 2, 0);
-        ctx.lineTo(-r * 0.8, -r * 0.7);
-        ctx.lineTo(-r * 0.8, r * 0.7);
-        ctx.closePath();
-        ctx.fill();
-        ctx.stroke();
-      } else if (e.type === "lancer") {
-        const r = e.radius;
-        ctx.beginPath();
-        ctx.moveTo(r + 8, 0);
-        ctx.lineTo(-r, -r * 0.75);
-        ctx.lineTo(-r * 0.45, 0);
-        ctx.lineTo(-r, r * 0.75);
-        ctx.closePath();
-        ctx.fill();
-        ctx.stroke();
-      }
-
-      ctx.restore();
-    }
-  }
-
-  function renderPowerups() {
-    for (const pu of powerups) {
-      const yOff = Math.sin(pu.bob) * 4;
-      const color =
-        pu.kind === "spread"
-          ? "#4ef2ff"
-          : pu.kind === "overcharge"
-          ? "#ffcf5c"
-          : pu.kind === "shield"
-          ? "#4dffb8"
-          : "#ff5e7e";
-
-      const blink = pu.life < 2.5 ? 0.55 + 0.45 * Math.sin(elapsed * 22) : 1;
-
-      ctx.save();
-      ctx.translate(pu.x, pu.y + yOff);
-      ctx.globalAlpha = blink;
-      ctx.shadowBlur = 18;
-      ctx.shadowColor = color;
-      ctx.strokeStyle = color;
-      ctx.fillStyle = "rgba(12, 18, 34, 0.88)";
-      ctx.lineWidth = 2.2;
+    // Water drops & splashes
+    for (const d of waterDrops) {
+      ctx.fillStyle = d.color;
       ctx.beginPath();
-      ctx.arc(0, 0, pu.r, 0, Math.PI * 2);
+      ctx.arc(d.x, d.y, d.r, 0, Math.PI * 2);
       ctx.fill();
-      ctx.stroke();
-
-      ctx.fillStyle = color;
-      ctx.shadowBlur = 0;
-      ctx.font = "800 11px ui-monospace, monospace";
-      ctx.textAlign = "center";
-      ctx.textBaseline = "middle";
-      const glyph = pu.kind === "spread" ? "III" : pu.kind === "overcharge" ? "⚡" : pu.kind === "shield" ? "S" : "✦";
-      ctx.fillText(glyph, 0, 0.5);
-      ctx.restore();
     }
-  }
-
-  function renderBullets() {
-    for (const b of bullets) {
-      ctx.save();
-      ctx.translate(b.x, b.y);
-      ctx.rotate(b.angle);
-      ctx.shadowBlur = 12;
-      ctx.shadowColor = b.color;
+    for (const s of splashes) {
+      ctx.globalAlpha = clamp(s.life / 0.45, 0, 1);
       ctx.fillStyle = "#ffffff";
       ctx.beginPath();
-      ctx.roundRect(-10, -b.r * 0.55, 18, b.r * 1.1, 3);
-      ctx.fill();
-      ctx.fillStyle = b.color;
-      ctx.beginPath();
-      ctx.roundRect(-14, -b.r * 0.4, 12, b.r * 0.8, 3);
-      ctx.fill();
-      ctx.restore();
-    }
-  }
-
-  function renderEffects() {
-    // Shockwaves
-    for (const s of shockwaves) {
-      const alpha = clamp(s.life / s.maxLife, 0, 1);
-      ctx.save();
-      ctx.globalAlpha = alpha * 0.85;
-      ctx.strokeStyle = s.color;
-      ctx.lineWidth = s.lineWidth * alpha;
-      ctx.beginPath();
       ctx.arc(s.x, s.y, s.r, 0, Math.PI * 2);
-      ctx.stroke();
-      ctx.restore();
-    }
-
-    // Particles
-    for (const p of particles) {
-      const alpha = clamp(p.life / p.maxLife, 0, 1);
-      ctx.globalAlpha = alpha;
-      ctx.fillStyle = p.color;
-      ctx.beginPath();
-      ctx.arc(p.x, p.y, p.r * (0.4 + 0.6 * alpha), 0, Math.PI * 2);
       ctx.fill();
     }
     ctx.globalAlpha = 1;
 
-    // Score popups
-    for (const pop of popups) {
-      const alpha = clamp(pop.life / pop.maxLife, 0, 1);
-      ctx.save();
-      ctx.globalAlpha = alpha;
-      ctx.font = `800 ${pop.size}px ui-monospace, Consolas, monospace`;
-      ctx.textAlign = "center";
-      ctx.fillStyle = pop.color;
-      ctx.shadowBlur = 10;
-      ctx.shadowColor = "rgba(0,0,0,0.85)";
-      ctx.fillText(pop.text, pop.x, pop.y);
-      ctx.restore();
-    }
+    // Hydro Turbine mount pole & glowing output lamp beacon
+    ctx.save();
+    ctx.strokeStyle = "#2b4a5e";
+    ctx.lineWidth = 7;
+    ctx.beginPath();
+    ctx.moveTo(TURBINE.x, TURBINE.y);
+    ctx.lineTo(TURBINE.x, LOWER_TANK.y + 18);
+    ctx.moveTo(TURBINE.x + 36, TURBINE.y);
+    ctx.lineTo(TURBINE.x + 52, LOWER_TANK.y + 18);
+    ctx.stroke();
 
-    // Screen flash
-    if (flashAlpha > 0) {
-      ctx.save();
-      ctx.globalAlpha = flashAlpha;
-      ctx.fillStyle = flashColor;
-      ctx.fillRect(0, 0, width, height);
-      ctx.restore();
+    // Lamp mast atop turbine generator
+    const lampX = TURBINE.x + 48;
+    const lampY = 334;
+    ctx.strokeStyle = "#2b4a5e";
+    ctx.lineWidth = 4;
+    ctx.beginPath();
+    ctx.moveTo(TURBINE.x + 28, TURBINE.y - 16);
+    ctx.lineTo(lampX, lampY + 14);
+    ctx.stroke();
+
+    const glow = clamp(powerOutW / 140, 0, 1);
+    if (glow > 0.05) {
+      const lGrad = ctx.createRadialGradient(lampX, lampY, 2, lampX, lampY, 46);
+      lGrad.addColorStop(0, `rgba(255, 232, 110, ${(0.85 * glow).toFixed(2)})`);
+      lGrad.addColorStop(1, "rgba(255, 232, 110, 0)");
+      ctx.fillStyle = lGrad;
+      ctx.beginPath();
+      ctx.arc(lampX, lampY, 46, 0, Math.PI * 2);
+      ctx.fill();
     }
+    ctx.fillStyle = glow > 0.08 ? `rgba(255, 234, 115, ${0.45 + glow * 0.55})` : "#dce6ee";
+    ctx.strokeStyle = "#2b4a5e";
+    ctx.lineWidth = 2.4;
+    ctx.beginPath();
+    ctx.arc(lampX, lampY, 13, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+    ctx.restore();
+
+    // Colorful 8-paddle Hydro Turbine Wheel
+    const paddleColors = ["#19a974", "#1e9be6", "#f5a623", "#e75c54"];
+    ctx.save();
+    ctx.translate(TURBINE.x, TURBINE.y);
+    ctx.rotate(turbineAngle);
+    for (let i = 0; i < TURBINE.paddles; i++) {
+      ctx.rotate((Math.PI * 2) / TURBINE.paddles);
+      ctx.fillStyle = paddleColors[i % paddleColors.length];
+      ctx.strokeStyle = "#2b4a5e";
+      ctx.lineWidth = 1.8;
+      ctx.beginPath();
+      ctx.roundRect(12, -8, TURBINE.r - 12, 16, 4);
+      ctx.fill();
+      ctx.stroke();
+    }
+    // Outer ring
+    ctx.strokeStyle = "#2b4a5e";
+    ctx.lineWidth = 5;
+    ctx.beginPath();
+    ctx.arc(0, 0, TURBINE.r * 0.68, 0, Math.PI * 2);
+    ctx.stroke();
+    // Hub
+    ctx.fillStyle = "#19a974";
+    ctx.beginPath();
+    ctx.arc(0, 0, 15, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.strokeStyle = "#ffffff";
+    ctx.lineWidth = 2.5;
+    ctx.stroke();
+    ctx.restore();
+  }
+
+  function drawEnergyFlowOverlay() {
+    if (!showFlow) return;
+    const paths = [
+      { pts: [[84, 240], [180, 232]], color: "#1e9be6" },
+      { pts: [[260, 355], [395, 392]], color: "#e58e26" },
+      { pts: [[640, 412], [770, 385]], color: "#d16838" },
+      { pts: [[830, 238], [895, 224]], color: "#0e9aa7" },
+      { pts: [[1065, 290], [1110, 360]], color: "#19a974" },
+    ];
+
+    ctx.save();
+    for (const path of paths) {
+      const [[x1, y1], [x2, y2]] = path.pts;
+      ctx.strokeStyle = path.color;
+      ctx.lineWidth = 3;
+      ctx.globalAlpha = 0.45;
+      ctx.setLineDash([7, 7]);
+      ctx.lineDashOffset = -flowPhase * 28;
+      ctx.beginPath();
+      ctx.moveTo(x1, y1);
+      ctx.lineTo(x2, y2);
+      ctx.stroke();
+
+      // Animated energy bead
+      const t = (flowPhase * 0.85) % 1;
+      const bx = x1 + (x2 - x1) * t;
+      const by = y1 + (y2 - y1) * t;
+      ctx.globalAlpha = 0.95;
+      ctx.fillStyle = path.color;
+      ctx.beginPath();
+      ctx.arc(bx, by, 6, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = "#ffffff";
+      ctx.beginPath();
+      ctx.arc(bx, by, 2.5, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    ctx.setLineDash([]);
+    ctx.restore();
+  }
+
+  function drawEducationalLabels() {
+    if (!showLabels) return;
+    ctx.save();
+    ctx.font = "800 11px ui-sans-serif, system-ui, sans-serif";
+    ctx.textAlign = "center";
+    ctx.textBaseline = "middle";
+
+    for (const p of PARTS) {
+      const isActive = hoveredPart === p.id || selectedPart === p.id;
+      const textW = ctx.measureText(p.label).width;
+      const bw = textW + 22;
+      const bh = 25;
+      const bx = p.anchor.x - bw / 2;
+      const by = p.anchor.y - bh / 2;
+
+      ctx.fillStyle = isActive ? p.color : "rgba(255, 255, 255, 0.9)";
+      ctx.strokeStyle = p.color;
+      ctx.lineWidth = isActive ? 2.4 : 1.6;
+      ctx.shadowColor = "rgba(23, 48, 66, 0.14)";
+      ctx.shadowBlur = 8;
+      ctx.beginPath();
+      ctx.roundRect(bx, by, bw, bh, 999);
+      ctx.fill();
+      ctx.stroke();
+
+      ctx.shadowColor = "transparent";
+      ctx.fillStyle = isActive ? "#ffffff" : "#173042";
+      ctx.fillText(p.label, p.anchor.x, p.anchor.y + 0.5);
+    }
+    ctx.restore();
   }
 
   function render() {
+    drawSkyAndBackdrop();
+
     ctx.save();
-    ctx.translate(shakeX, shakeY);
-    renderBackground();
+    ctx.translate(stageX, stageY);
+    ctx.scale(stageScale, stageScale);
 
-    // Afterimages
-    for (const a of afterimages) {
-      renderPlayer(a.x, a.y, a.angle, (a.life / a.maxLife) * 0.35, true);
-    }
+    drawStageEnvironment();
 
-    renderPowerups();
-    renderBullets();
-    renderEnemies();
+    for (const p of PARTS) drawHighlightHalo(p.id);
 
-    // Player (blink during invulnerability)
-    if (gameState !== STATE.GAMEOVER) {
-      const blink = player.invulnTimer > 0 && Math.floor(elapsed * 20) % 2 === 0;
-      renderPlayer(player.x, player.y, player.angle, blink ? 0.38 : 1, false);
-    }
+    drawDriveBeltAndFrames();
+    drawWindTower();
+    drawGearTrainAndPump();
+    drawTank(UPPER_TANK, upperLevel, upperSlosh, upperBubbles, "UPPER");
+    drawTank(LOWER_TANK, lowerLevel, lowerSlosh, lowerBubbles, "BASIN");
+    drawSpillwayAndTurbine();
+    drawEnergyFlowOverlay();
+    drawEducationalLabels();
 
-    renderEffects();
     ctx.restore();
   }
 
@@ -1647,139 +1563,131 @@
     lastTime = now;
     const dt = Math.min(rawDt, 0.05);
 
-    if (gameState === STATE.PLAYING) {
-      updateGame(dt);
-    } else if (gameState === STATE.MENU || gameState === STATE.GAMEOVER) {
-      updateAttract(dt);
+    if (!paused && dt > 0.0001) {
+      update(dt);
     }
-
     render();
-    rafId = requestAnimationFrame(loop);
+    requestAnimationFrame(loop);
   }
 
-  // Event Listeners
-  window.addEventListener("resize", resize);
+  // ===== CONTROLS & EVENTS =====
+  function syncToggleBtn(btn, active, label) {
+    btn.classList.toggle("active", active);
+    btn.setAttribute("aria-pressed", String(active));
+    if (label) btn.textContent = label;
+  }
 
-  window.addEventListener("keydown", (e) => {
-    if (["ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight", "Space"].includes(e.code)) {
-      e.preventDefault();
-    }
-
-    if (e.code === "KeyP" || e.code === "Escape") {
-      if (gameState === STATE.PLAYING || gameState === STATE.PAUSED) {
-        togglePause();
-      }
-      return;
-    }
-
-    if (e.code === "KeyM") {
-      toggleMute();
-      return;
-    }
-
-    if (e.code === "KeyF") {
-      toggleAutoFire();
-      return;
-    }
-
-    if ((e.code === "ShiftLeft" || e.code === "ShiftRight") && !e.repeat) {
-      triggerDash();
-    }
-
-    if (gameState === STATE.GAMEOVER && (e.code === "Enter" || e.code === "Space")) {
-      startGame();
-      return;
-    }
-
-    if (gameState === STATE.MENU && e.code === "Enter") {
-      startGame();
-      return;
-    }
-
-    keys.add(e.code);
+  windSlider.addEventListener("input", () => {
+    baseWindSpeed = parseFloat(windSlider.value);
+    windLabelVal.textContent = `${baseWindSpeed.toFixed(1)} m/s`;
   });
 
-  window.addEventListener("keyup", (e) => {
-    keys.delete(e.code);
+  btnGust.addEventListener("click", () => {
+    gustBoost = Math.min(12, gustBoost + 7.5);
+    audio.enable();
+    audio.chime(1.2);
   });
 
-  window.addEventListener("blur", () => {
-    keys.clear();
-    pointer.down = false;
+  btnDir.addEventListener("click", () => {
+    windMode = (windMode + 1) % WIND_MODES.length;
+    btnDir.textContent = `Mode: ${WIND_MODES[windMode]}`;
+  });
+
+  btnValve.addEventListener("click", () => {
+    valveOpen = !valveOpen;
+    syncToggleBtn(btnValve, valveOpen, `Spillway: ${valveOpen ? "Open" : "Closed"}`);
+  });
+
+  btnFlow.addEventListener("click", () => {
+    showFlow = !showFlow;
+    syncToggleBtn(btnFlow, showFlow);
+  });
+
+  btnLabels.addEventListener("click", () => {
+    showLabels = !showLabels;
+    syncToggleBtn(btnLabels, showLabels);
+  });
+
+  btnMute.addEventListener("click", () => {
+    muted = !muted;
+    btnMute.setAttribute("aria-pressed", String(!muted));
+    iconSoundOn.classList.toggle("hidden", muted);
+    iconSoundOff.classList.toggle("hidden", !muted);
+    if (!muted) {
+      audio.enable();
+      audio.chime(0.8);
+    }
+  });
+
+  function togglePause() {
+    paused = !paused;
+    btnPause.setAttribute("aria-pressed", String(paused));
+    iconPause.classList.toggle("hidden", paused);
+    iconPlay.classList.toggle("hidden", !paused);
+    audio.update(windSpeed, 0);
+  }
+
+  btnPause.addEventListener("click", togglePause);
+  btnCloseInsp.addEventListener("click", () => {
+    selectedPart = null;
+    inspCard.classList.add("hidden");
   });
 
   canvas.addEventListener("mousemove", (e) => {
-    pointer.x = e.clientX;
-    pointer.y = e.clientY;
-    pointer.moved = true;
+    const pt = screenToStage(e.clientX, e.clientY);
+    hoveredPart = findPartAt(pt.x, pt.y);
+    canvas.classList.toggle("clickable", Boolean(hoveredPart));
   });
 
-  canvas.addEventListener("mousedown", (e) => {
-    sfx.unlock();
-    if (e.button === 0) {
-      pointer.down = true;
-    } else if (e.button === 2) {
-      triggerDash();
+  canvas.addEventListener("mouseleave", () => {
+    hoveredPart = null;
+    canvas.classList.remove("clickable");
+  });
+
+  canvas.addEventListener("click", (e) => {
+    const pt = screenToStage(e.clientX, e.clientY);
+    const hit = findPartAt(pt.x, pt.y);
+    if (hit) {
+      openInspector(hit);
+      if (!muted) {
+        audio.enable();
+        audio.chime(0.75);
+      }
+    } else {
+      selectedPart = null;
+      inspCard.classList.add("hidden");
     }
   });
 
-  window.addEventListener("mouseup", (e) => {
-    if (e.button === 0) pointer.down = false;
-  });
-
-  canvas.addEventListener("contextmenu", (e) => e.preventDefault());
-
-  // Touch support
-  canvas.addEventListener(
-    "touchstart",
-    (e) => {
-      sfx.unlock();
-      if (e.touches.length > 0 && pointer.touchId === null) {
-        const t = e.touches[0];
-        pointer.touchId = t.identifier;
-        pointer.x = t.clientX;
-        pointer.y = t.clientY;
-        pointer.down = true;
-      }
-    },
-    { passive: true }
-  );
-
-  canvas.addEventListener(
-    "touchmove",
-    (e) => {
-      for (const t of e.touches) {
-        if (t.identifier === pointer.touchId) {
-          pointer.x = t.clientX;
-          pointer.y = t.clientY;
-        }
-      }
-    },
-    { passive: true }
-  );
-
-  canvas.addEventListener("touchend", (e) => {
-    for (const t of e.changedTouches) {
-      if (t.identifier === pointer.touchId) {
-        pointer.touchId = null;
-        pointer.down = false;
-      }
+  window.addEventListener("keydown", (e) => {
+    if (e.target && e.target.tagName === "INPUT") return;
+    if (e.code === "Space") {
+      e.preventDefault();
+      togglePause();
+    } else if (e.code === "KeyG") {
+      btnGust.click();
+    } else if (e.code === "KeyD") {
+      btnDir.click();
+    } else if (e.code === "KeyV") {
+      btnValve.click();
+    } else if (e.code === "KeyE") {
+      btnFlow.click();
+    } else if (e.code === "KeyL") {
+      btnLabels.click();
+    } else if (e.code === "KeyM") {
+      btnMute.click();
+    } else if (e.code === "Escape") {
+      selectedPart = null;
+      inspCard.classList.add("hidden");
     }
   });
 
-  // Buttons
-  btnStart.addEventListener("click", startGame);
-  btnRestart.addEventListener("click", startGame);
-  btnRestartPause.addEventListener("click", startGame);
-  btnResume.addEventListener("click", togglePause);
-  btnPause.addEventListener("click", togglePause);
-  btnMute.addEventListener("click", toggleMute);
-  btnAutoFire.addEventListener("click", toggleAutoFire);
+  window.addEventListener("resize", resize);
 
-  // Initialize
+  // Start state
+  iconSoundOn.classList.add("hidden");
+  iconSoundOff.classList.remove("hidden");
+  initParticles();
   resize();
-  startBestValueEl.textContent = bestScore.toLocaleString();
-  bestValueEl.textContent = bestScore.toLocaleString();
-  syncAutoFireBtn();
-  rafId = requestAnimationFrame(loop);
+  requestAnimationFrame(loop);
 })();
