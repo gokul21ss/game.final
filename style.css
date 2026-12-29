@@ -163,6 +163,10 @@ body {
   border-top-color: var(--emerald);
 }
 
+.metric-chip.coral {
+  border-top-color: var(--coral);
+}
+
 .difficulty-badge {
   display: flex;
   flex-direction: column;
@@ -532,6 +536,7 @@ body {
 .instr-badge.sky { background: var(--sky); }
 .instr-badge.amber { background: var(--amber); }
 .instr-badge.aqua { background: var(--aqua); }
+.instr-badge.coral { background: var(--coral); }
 .instr-badge.emerald { background: var(--emerald); }
 
 .instr-item strong {
@@ -702,7 +707,23 @@ kbd {
   display: flex;
   flex-direction: column;
   gap: 4px;
-  min-width: 170px;
+  min-width: 142px;
+}
+
+.heat-slider-group .ctrl-label strong {
+  color: var(--coral);
+}
+
+input[type="range"].heat-range {
+  background: linear-gradient(90deg, #a7e2f8, #ffcf5c, #e75c54);
+}
+
+input[type="range"].heat-range::-webkit-slider-thumb {
+  border-color: var(--coral);
+}
+
+input[type="range"].heat-range::-moz-range-thumb {
+  border-color: var(--coral);
 }
 
 .ctrl-label {

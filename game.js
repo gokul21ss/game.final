@@ -7,9 +7,12 @@
   // UI refs
   const windSlider = document.getElementById("wind-slider");
   const windLabelVal = document.getElementById("wind-label-val");
+  const heatSlider = document.getElementById("heat-slider");
+  const heatLabelVal = document.getElementById("heat-label-val");
   const btnMenu = document.getElementById("btn-menu");
   const metricDiff = document.getElementById("metric-diff");
   const metricWind = document.getElementById("metric-wind");
+  const metricHeat = document.getElementById("metric-heat");
   const metricRpm = document.getElementById("metric-rpm");
   const metricLevel = document.getElementById("metric-level");
   const metricPower = document.getElementById("metric-power");
@@ -26,10 +29,12 @@
   const valOutW = document.getElementById("val-out-w");
 
   const btnGust = document.getElementById("btn-gust");
+  const btnClutch = document.getElementById("btn-clutch");
   const btnDir = document.getElementById("btn-dir");
   const btnValve = document.getElementById("btn-valve");
   const btnFlow = document.getElementById("btn-flow");
   const btnLabels = document.getElementById("btn-labels");
+  const btnReset = document.getElementById("btn-reset");
   const btnMute = document.getElementById("btn-mute");
   const btnPause = document.getElementById("btn-pause");
   const iconSoundOn = document.getElementById("icon-sound-on");
@@ -114,6 +119,11 @@
   let gustBoost = 0;
   let windSpeed = 8.5; // effective magnitude m/s
   let windDir = 1; // +1 right, -1 left
+  let heatTemp = 35; // °C (20..120) — thermal expansion curls metallic strips & boosts updraft!
+  let manualBend = 0; // -1..+1 direct mouse/keyboard bending of metallic strips
+  let bendVelocity = 0;
+  let bendingStrips = false;
+  const heldKeys = new Set();
   let elapsed = 0;
   let lastTime = 0;
 
@@ -169,51 +179,66 @@
   const TURBINE = { x: 1112, y: 412, r: 58, paddles: 8 };
 
   // Interactive on-canvas control console mounted on the architectural floor deck
-  const CONSOLE_BOX = { x: 160, y: 604, w: 960, h: 94 };
+  const CONSOLE_BOX = { x: 100, y: 604, w: 1080, h: 94 };
   const LEVERS = [
     {
       id: "wind",
-      label: "WIND THROTTLE",
-      sub: "0–20 m/s",
+      label: "WIND",
+      sub: "Z / X • 0–20 m/s",
       color: "#1e9be6",
       dark: "#0d6ca8",
-      x: 222,
+      x: 162,
       y: 650,
-      w: 170,
+      w: 156,
       kind: "horizontal",
       getNorm: () => clamp(baseWindSpeed / 20, 0, 1),
       setNorm: (t) => {
-        baseWindSpeed = Math.round(clamp(t, 0, 1) * 40) / 2;
-        windSlider.value = String(baseWindSpeed);
-        windLabelVal.textContent = `${baseWindSpeed.toFixed(1)} m/s`;
+        setWindSpeed(Math.round(clamp(t, 0, 1) * 40) / 2);
       },
       readout: () => `${baseWindSpeed.toFixed(1)} m/s`,
     },
     {
+      id: "heat",
+      label: "HEAT",
+      sub: "W / S • 20–120°C",
+      color: "#e75c54",
+      dark: "#a4332d",
+      x: 360,
+      y: 650,
+      w: 156,
+      kind: "horizontal",
+      getNorm: () => clamp((heatTemp - 20) / 100, 0, 1),
+      setNorm: (t) => {
+        setHeatTemp(Math.round(20 + clamp(t, 0, 1) * 100));
+      },
+      readout: () => `${Math.round(heatTemp)}°C`,
+    },
+    {
       id: "clutch",
-      label: "GEAR CLUTCH",
-      sub: "LOW • STD • BOOST",
+      label: "CLUTCH",
+      sub: "C • GEAR RATIO",
       color: "#e58e26",
       dark: "#a45d0d",
-      x: 454,
+      x: 558,
       y: 650,
-      w: 170,
+      w: 156,
       kind: "horizontal",
       getNorm: () => (gearClutch <= 0.75 ? 0 : gearClutch >= 1.25 ? 1 : 0.5),
       setNorm: (t) => {
         gearClutch = t < 0.33 ? 0.6 : t > 0.66 ? 1.5 : 1.0;
+        syncClutchBtn();
       },
       readout: () => (gearClutch < 0.8 ? "0.6× LOW" : gearClutch > 1.2 ? "1.5× BOOST" : "1.0× STD"),
     },
     {
       id: "valve",
-      label: "SPILLWAY VALVE",
-      sub: "CLOSED ↔ OPEN",
+      label: "SPILLWAY",
+      sub: "V • FLOW VALVE",
       color: "#0e9aa7",
       dark: "#08636c",
-      x: 686,
+      x: 756,
       y: 650,
-      w: 170,
+      w: 156,
       kind: "horizontal",
       getNorm: () => valveAmount,
       setNorm: (t) => {
@@ -225,13 +250,13 @@
     },
     {
       id: "gust",
-      label: "GUST RELEASE",
-      sub: "PULL & SNAP",
-      color: "#e75c54",
-      dark: "#a4332d",
-      x: 918,
+      label: "GUST",
+      sub: "G • PULL & SNAP",
+      color: "#9b59b6",
+      dark: "#65307c",
+      x: 954,
       y: 650,
-      w: 146,
+      w: 156,
       kind: "pull",
       getNorm: () => gustPull,
       setNorm: (t) => {
@@ -240,6 +265,9 @@
       readout: () => (gustPull > 0.2 ? "CHARGING!" : "RELEASE"),
     },
   ];
+
+  // Thermal rising shimmer particles emitted when heat > 40°C
+  const heatWaves = [];
 
   // Hit zones for interactive education
   const PARTS = [
@@ -254,17 +282,17 @@
   // Educational metadata for Inspector Card
   const PART_INFO = {
     strips: {
-      stage: "STAGE 1 • WIND CAPTURE",
+      stage: "STAGE 1 • WIND & THERMAL CAPTURE",
       badgeBg: "#dff4ff",
       badgeColor: "#0f7fc4",
       title: "Metallic Wind Strips",
-      desc: "Flexible brushed steel, copper, and anodized gold ribbons catch moving air like a kinetic wind-harp. Air pressure bends the strips and turns the helical rotor above.",
-      formula: "P_wind = ½ · ρ · A · v³",
-      stat1Label: "WIND SPEED",
-      stat1Fn: () => `${windSpeed.toFixed(1)} m/s`,
+      desc: "Flexible bimetallic steel, copper, and gold ribbons catch moving air and curl when heated! Drag directly on the strips or use ←/→ keys to bend them, and adjust Heat (↑/↓ or W/S) to see thermal expansion.",
+      formula: "ΔL = α · L₀ · ΔT  |  P = ½ρAv³",
+      stat1Label: "STRIP HEAT / BEND",
+      stat1Fn: () => `${Math.round(heatTemp)}°C | ${Math.round(manualBend * 100)}%`,
       stat2Label: "STRIP POWER",
       stat2Fn: () => `${Math.round(powerStripsW)} W`,
-      fact: "Fun fact: Doubling the wind speed produces 8× more wind energy because power grows with the cube of velocity (v³)!",
+      fact: "Fun fact: Bimetallic strips bond two metals with different expansion rates (α)—heating makes them curve dramatically without any motors!",
     },
     gears: {
       stage: "STAGE 2 • MECHANICAL TRANSMISSION",
@@ -594,24 +622,76 @@
       gustPull = Math.max(0, gustPull - dt * 5.2);
     }
 
-    // Wind calculation
+    // Continuous keyboard controls for bending strips, adjusting heat, and wind speed
+    if (!menuOpen) {
+      const bendLeft = heldKeys.has("ArrowLeft") || heldKeys.has("BracketLeft");
+      const bendRight = heldKeys.has("ArrowRight") || heldKeys.has("BracketRight");
+      if (bendLeft || bendRight) {
+        const dir = (bendRight ? 1 : 0) - (bendLeft ? 1 : 0);
+        manualBend = clamp(manualBend + dir * dt * 2.4, -1, 1);
+        bendVelocity = 0;
+      } else if (!bendingStrips) {
+        // Spring return back to neutral with subtle harmonic oscillation
+        bendVelocity += (-manualBend * 28 - bendVelocity * 5.5) * dt;
+        manualBend = clamp(manualBend + bendVelocity * dt, -1.15, 1.15);
+        if (Math.abs(manualBend) < 0.005 && Math.abs(bendVelocity) < 0.01) {
+          manualBend = 0;
+          bendVelocity = 0;
+        }
+      }
+
+      if (heldKeys.has("ArrowUp") || heldKeys.has("KeyW") || heldKeys.has("Equal")) {
+        setHeatTemp(heatTemp + dt * 42);
+      }
+      if (heldKeys.has("ArrowDown") || heldKeys.has("KeyS") || heldKeys.has("Minus")) {
+        setHeatTemp(heatTemp - dt * 42);
+      }
+      if (heldKeys.has("KeyZ")) setWindSpeed(baseWindSpeed - dt * 8);
+      if (heldKeys.has("KeyX")) setWindSpeed(baseWindSpeed + dt * 8);
+    }
+
+    // Heat convection bonus (warm air rising accelerates rotor slightly)
+    const heatNorm = clamp((heatTemp - 20) / 100, 0, 1);
+    const thermalUpdraft = heatNorm * 2.4;
+
+    // Emit rising warm thermal wave particles near the metallic strips tower
+    if (heatNorm > 0.14 && heatWaves.length < 28 && Math.random() < heatNorm * 0.45) {
+      heatWaves.push({
+        x: TOWER_X - 75 + rand(0, 150),
+        y: FLOOR_Y - 38,
+        vy: rand(45, 95) * (0.6 + heatNorm * 0.8),
+        r: rand(10, 22),
+        life: 1.6,
+        maxLife: 1.6,
+        phase: rand(0, Math.PI * 2),
+      });
+    }
+    for (let i = heatWaves.length - 1; i >= 0; i--) {
+      const hw = heatWaves[i];
+      hw.life -= dt;
+      hw.y -= hw.vy * dt;
+      hw.x += Math.sin(elapsed * 4 + hw.phase) * 18 * dt + windDir * windSpeed * 2 * dt;
+      if (hw.life <= 0 || hw.y < 110) heatWaves.splice(i, 1);
+    }
+
+    // Wind calculation (plus thermal updraft & manual strip impulse)
     const diffCfg = DIFFICULTIES[difficulty];
     if (windMode === 0) {
       const wave = Math.sin(elapsed * 0.65) * diffCfg.gustAmp + Math.sin(elapsed * 1.35) * (diffCfg.gustAmp * 0.5);
-      windSpeed = clamp(baseWindSpeed + wave + gustBoost, 0, 24);
+      windSpeed = clamp(baseWindSpeed + wave + gustBoost + thermalUpdraft, 0, 24);
       windDir = difficulty === "hard" && Math.sin(elapsed * 0.24) < -0.55 ? -1 : 1;
     } else if (windMode === 1) {
-      windSpeed = clamp(baseWindSpeed + gustBoost, 0, 24);
+      windSpeed = clamp(baseWindSpeed + gustBoost + thermalUpdraft, 0, 24);
       windDir = 1;
     } else {
-      windSpeed = clamp(baseWindSpeed + gustBoost, 0, 24);
+      windSpeed = clamp(baseWindSpeed + gustBoost + thermalUpdraft, 0, 24);
       windDir = -1;
     }
 
     // Power model (scaled cleanly for educational display)
     const vRatio = windSpeed / 20;
     powerWindW = Math.round(620 * Math.pow(vRatio, 3));
-    powerStripsW = powerWindW * 0.56;
+    powerStripsW = powerWindW * (0.56 + heatNorm * 0.1) + Math.abs(manualBend) * 18;
     powerGearsW = powerStripsW * 0.84;
 
     // Target gear angular speed from wind & clutch ratio
@@ -787,6 +867,7 @@
 
   function updateUI() {
     metricWind.textContent = `${windSpeed.toFixed(1)} m/s`;
+    metricHeat.textContent = `${Math.round(heatTemp)}°C`;
     metricRpm.textContent = `${Math.round(Math.abs((gearOmega * 60) / (Math.PI * 2)))}`;
     metricLevel.textContent = `${Math.round(upperLevel * 100)}%`;
     metricPower.textContent = `${powerOutW} W`;
@@ -1084,13 +1165,65 @@
     ctx.fill();
 
     // Sweeping flexing metallic strips attached along the tower head
+    const heatNorm = clamp((heatTemp - 20) / 100, 0, 1);
+
+    // Radiant heat emitter base & rising convection shimmer waves
+    if (heatNorm > 0.08) {
+      ctx.save();
+      const glowGrad = ctx.createRadialGradient(TOWER_X, FLOOR_Y - 26, 8, TOWER_X, FLOOR_Y - 90, 150);
+      glowGrad.addColorStop(0, `rgba(255, 118, 66, ${(0.42 * heatNorm).toFixed(2)})`);
+      glowGrad.addColorStop(1, "rgba(255, 118, 66, 0)");
+      ctx.fillStyle = glowGrad;
+      ctx.beginPath();
+      ctx.arc(TOWER_X, FLOOR_Y - 75, 150, 0, Math.PI * 2);
+      ctx.fill();
+
+      for (const hw of heatWaves) {
+        const a = clamp(hw.life / hw.maxLife, 0, 1) * heatNorm * 0.42;
+        ctx.strokeStyle = `rgba(255, 130, 72, ${a.toFixed(3)})`;
+        ctx.lineWidth = 2.4;
+        ctx.beginPath();
+        ctx.arc(hw.x, hw.y, hw.r, Math.PI * 0.15, Math.PI * 0.85);
+        ctx.stroke();
+      }
+      ctx.restore();
+    }
+
+    // Small glowing thermal emitter coil bar on top of tower plinth
+    ctx.save();
+    ctx.fillStyle = heatNorm > 0.15 ? `rgb(${Math.round(130 + heatNorm * 125)}, ${Math.round(70 + (1 - heatNorm) * 40)}, 50)` : "#586f80";
+    ctx.beginPath();
+    ctx.roundRect(TOWER_X - 48, FLOOR_Y - 31, 96, 8, 4);
+    ctx.fill();
+
+    // Compact vertical thermometer gauge mounted on left side of tower mast
+    const thX = TOWER_X - 28;
+    const thY = 398;
+    const thH = 112;
+    ctx.fillStyle = "rgba(255, 255, 255, 0.82)";
+    ctx.strokeStyle = "#2b4a5e";
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.roundRect(thX - 5, thY, 10, thH, 5);
+    ctx.fill();
+    ctx.stroke();
+    const fillH = Math.max(8, heatNorm * (thH - 8));
+    ctx.fillStyle = heatNorm > 0.65 ? "#e75c54" : heatNorm > 0.35 ? "#f39c12" : "#38a3f1";
+    ctx.beginPath();
+    ctx.roundRect(thX - 3, thY + thH - 4 - fillH, 6, fillH, 3);
+    ctx.fill();
+    ctx.restore();
+
     const flexAmount = clamp(windSpeed / 16, 0.08, 1.35) * windDir;
     for (let i = 0; i < strips.length; i++) {
       const st = strips[i];
       const wave = Math.sin(elapsed * st.freq * (0.6 + windSpeed * 0.1) + st.phase);
-      const sway = (flexAmount * 36) + wave * (10 + windSpeed * 1.4);
+      // Bimetallic thermal curl bends alternating strips further apart as heat rises!
+      const thermalCurl = (i % 2 === 0 ? 1 : -0.75) * heatNorm * 48;
+      const userDeflect = manualBend * 105;
+      const sway = (flexAmount * 36) + wave * (10 + windSpeed * 1.4) + thermalCurl + userDeflect;
       const tipX = TOWER_X + Math.cos(st.baseAngle) * st.len * 0.55 + sway;
-      const tipY = ROTOR_Y + Math.sin(st.baseAngle) * st.len * 0.85 - Math.abs(wave) * 14;
+      const tipY = ROTOR_Y + Math.sin(st.baseAngle) * st.len * 0.85 - Math.abs(wave) * 14 + heatNorm * 16 + Math.abs(manualBend) * 18;
       const cpX = TOWER_X + sway * 0.45 + Math.cos(st.baseAngle - 0.5) * 44;
       const cpY = ROTOR_Y + Math.sin(st.baseAngle) * 34 - 28;
 
@@ -1098,13 +1231,24 @@
       ctx.strokeStyle = getStripGradient(st.mat, TOWER_X, ROTOR_Y, tipX, tipY, elapsed * 2.5 + st.phase);
       ctx.lineWidth = st.w * (0.72 + 0.28 * Math.cos(elapsed * 2 + st.phase));
       ctx.lineCap = "round";
-      ctx.shadowColor = "rgba(23, 48, 66, 0.18)";
-      ctx.shadowBlur = 8;
+      ctx.shadowColor = heatNorm > 0.35 ? `rgba(255, 118, 66, ${(heatNorm * 0.55).toFixed(2)})` : "rgba(23, 48, 66, 0.18)";
+      ctx.shadowBlur = heatNorm > 0.35 ? 12 + heatNorm * 10 : 8;
       ctx.shadowOffsetY = 4;
       ctx.beginPath();
       ctx.moveTo(TOWER_X, ROTOR_Y + (i - 3) * 10);
       ctx.quadraticCurveTo(cpX, cpY, tipX, tipY);
       ctx.stroke();
+
+      // Subtle warm thermal tint sheen when heated
+      if (heatNorm > 0.25) {
+        ctx.shadowColor = "transparent";
+        ctx.strokeStyle = `rgba(255, 128, 72, ${((heatNorm - 0.2) * 0.38).toFixed(3)})`;
+        ctx.lineWidth = st.w * 0.65;
+        ctx.beginPath();
+        ctx.moveTo(TOWER_X, ROTOR_Y + (i - 3) * 10);
+        ctx.quadraticCurveTo(cpX, cpY, tipX, tipY);
+        ctx.stroke();
+      }
 
       // Specular metallic pinstripe highlight
       ctx.shadowColor = "transparent";
@@ -1689,10 +1833,11 @@
     ctx.lineWidth = 2.5;
     ctx.setLineDash([4, 4]);
     const links = [
-      [LEVERS[0].x + LEVERS[0].w * 0.5, y, TOWER_X, FLOOR_Y],
-      [LEVERS[1].x + LEVERS[1].w * 0.5, y, 545, FLOOR_Y],
-      [LEVERS[2].x + LEVERS[2].w * 0.5, y, 972, FLOOR_Y],
-      [LEVERS[3].x + LEVERS[3].w * 0.5, y, TOWER_X + 35, FLOOR_Y],
+      [LEVERS[0].x + LEVERS[0].w * 0.5, y, TOWER_X - 18, FLOOR_Y],
+      [LEVERS[1].x + LEVERS[1].w * 0.5, y, TOWER_X + 24, FLOOR_Y],
+      [LEVERS[2].x + LEVERS[2].w * 0.5, y, 545, FLOOR_Y],
+      [LEVERS[3].x + LEVERS[3].w * 0.5, y, 972, FLOOR_Y],
+      [LEVERS[4].x + LEVERS[4].w * 0.5, y, TOWER_X + 48, FLOOR_Y],
     ];
     for (const [x1, y1, x2, y2] of links) {
       ctx.beginPath();
@@ -1892,11 +2037,49 @@
     }
   }
 
+  function setWindSpeed(v) {
+    baseWindSpeed = clamp(v, 0, 20);
+    windSlider.value = String(baseWindSpeed);
+    windLabelVal.textContent = `${baseWindSpeed.toFixed(1)} m/s`;
+  }
+
+  function setHeatTemp(v) {
+    heatTemp = clamp(v, 20, 120);
+    heatSlider.value = String(Math.round(heatTemp));
+    heatLabelVal.textContent = `${Math.round(heatTemp)}°C`;
+  }
+
+  function syncClutchBtn() {
+    btnClutch.textContent = `Clutch: ${gearClutch.toFixed(1)}×`;
+  }
+
+  function cycleClutch() {
+    gearClutch = gearClutch < 0.8 ? 1.0 : gearClutch < 1.2 ? 1.5 : 0.6;
+    syncClutchBtn();
+  }
+
+  function resetSystem() {
+    const cfg = DIFFICULTIES[difficulty];
+    setWindSpeed(cfg.baseWind);
+    setHeatTemp(35);
+    gearClutch = 1.0;
+    syncClutchBtn();
+    valveAmount = 1.0;
+    valveOpen = true;
+    syncToggleBtn(btnValve, true, "Spillway: 100%");
+    gustBoost = 0;
+    gustPull = 0;
+    manualBend = 0;
+    bendVelocity = 0;
+    upperLevel = 0.46;
+    lowerLevel = 0.62;
+    windMode = 0;
+    btnDir.textContent = `Mode: ${WIND_MODES[windMode]}`;
+  }
+
   function startSimulation() {
     const cfg = DIFFICULTIES[difficulty];
-    baseWindSpeed = cfg.baseWind;
-    windSlider.value = String(cfg.baseWind);
-    windLabelVal.textContent = `${cfg.baseWind.toFixed(1)} m/s`;
+    setWindSpeed(cfg.baseWind);
     menuOpen = false;
     paused = false;
     btnPause.setAttribute("aria-pressed", "false");
@@ -1927,9 +2110,15 @@
   }
 
   windSlider.addEventListener("input", () => {
-    baseWindSpeed = parseFloat(windSlider.value);
-    windLabelVal.textContent = `${baseWindSpeed.toFixed(1)} m/s`;
+    setWindSpeed(parseFloat(windSlider.value));
   });
+
+  heatSlider.addEventListener("input", () => {
+    setHeatTemp(parseFloat(heatSlider.value));
+  });
+
+  btnClutch.addEventListener("click", cycleClutch);
+  btnReset.addEventListener("click", resetSystem);
 
   btnGust.addEventListener("click", () => {
     gustBoost = Math.min(12, gustBoost + 7.5);
@@ -1988,8 +2177,10 @@
     inspCard.classList.add("hidden");
   });
 
-  // Unified pointer events so levers drag smoothly with mouse, touch, or stylus
+  // Unified pointer events so levers & metallic strips drag smoothly with mouse, touch, or stylus
   let pointerMovedDuringDrag = false;
+  let stripDragStartX = 0;
+  let stripDragStartBend = 0;
 
   canvas.addEventListener("pointerdown", (e) => {
     if (menuOpen) return;
@@ -2007,6 +2198,27 @@
       e.preventDefault();
       return;
     }
+
+    // Direct mouse/touch drag on the metallic wind strips bends them!
+    const stripsPart = PARTS[0];
+    if (
+      pt.x >= stripsPart.x &&
+      pt.x <= stripsPart.x + stripsPart.w &&
+      pt.y >= stripsPart.y &&
+      pt.y <= stripsPart.y + stripsPart.h
+    ) {
+      bendingStrips = true;
+      stripDragStartX = pt.x;
+      stripDragStartBend = manualBend;
+      pointerMovedDuringDrag = false;
+      canvas.classList.add("grabbing");
+      if (canvas.setPointerCapture) {
+        try { canvas.setPointerCapture(e.pointerId); } catch {}
+      }
+      if (!muted) audio.enable();
+      return;
+    }
+
     pointerMovedDuringDrag = false;
   });
 
@@ -2017,6 +2229,13 @@
       if (lv) updateLeverFromPoint(lv, pt.x);
       return;
     }
+    if (bendingStrips) {
+      const dx = pt.x - stripDragStartX;
+      if (Math.abs(dx) > 6) pointerMovedDuringDrag = true;
+      manualBend = clamp(stripDragStartBend + dx / 130, -1, 1);
+      bendVelocity = 0;
+      return;
+    }
     const lv = findLeverAt(pt.x, pt.y);
     hoveredLever = lv ? lv.id : null;
     if (lv) {
@@ -2025,12 +2244,24 @@
       canvas.classList.remove("clickable");
     } else {
       hoveredPart = findPartAt(pt.x, pt.y);
-      canvas.classList.remove("grabbable");
-      canvas.classList.toggle("clickable", Boolean(hoveredPart));
+      canvas.classList.toggle("grabbable", hoveredPart === "strips");
+      canvas.classList.toggle("clickable", Boolean(hoveredPart) && hoveredPart !== "strips");
     }
   });
 
   function releaseLever(e) {
+    if (bendingStrips) {
+      bendingStrips = false;
+      if (Math.abs(manualBend) > 0.25) {
+        gustBoost = Math.min(12, gustBoost + Math.abs(manualBend) * 4.5);
+        audio.chime(0.6 + Math.abs(manualBend) * 0.5);
+      }
+      canvas.classList.remove("grabbing");
+      if (e && canvas.releasePointerCapture) {
+        try { canvas.releasePointerCapture(e.pointerId); } catch {}
+      }
+      return;
+    }
     if (!activeLever) return;
     if (activeLever === "gust") {
       // Pull & snap launches a gust boost scaled by how far the lever was pulled!
@@ -2045,6 +2276,22 @@
       try { canvas.releasePointerCapture(e.pointerId); } catch {}
     }
   }
+
+  // Mouse wheel adjusts Wind Speed (or Strip Heat when holding Shift)
+  canvas.addEventListener(
+    "wheel",
+    (e) => {
+      if (menuOpen) return;
+      e.preventDefault();
+      const delta = e.deltaY < 0 ? 1 : -1;
+      if (e.shiftKey) {
+        setHeatTemp(heatTemp + delta * 5);
+      } else {
+        setWindSpeed(baseWindSpeed + delta * 0.5);
+      }
+    },
+    { passive: false }
+  );
 
   canvas.addEventListener("pointerup", releaseLever);
   canvas.addEventListener("pointercancel", releaseLever);
@@ -2087,11 +2334,20 @@
       }
       return;
     }
-    if (e.code === "Space") {
+
+    if (
+      ["ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown", "BracketLeft", "BracketRight", "Space"].includes(e.code)
+    ) {
       e.preventDefault();
+    }
+    heldKeys.add(e.code);
+
+    if (e.code === "Space") {
       togglePause();
     } else if (e.code === "KeyG") {
       btnGust.click();
+    } else if (e.code === "KeyC") {
+      cycleClutch();
     } else if (e.code === "KeyD") {
       btnDir.click();
     } else if (e.code === "KeyV") {
@@ -2102,10 +2358,20 @@
       btnLabels.click();
     } else if (e.code === "KeyM") {
       btnMute.click();
+    } else if (e.code === "KeyR") {
+      resetSystem();
     } else if (e.code === "Escape") {
       selectedPart = null;
       inspCard.classList.add("hidden");
     }
+  });
+
+  window.addEventListener("keyup", (e) => {
+    heldKeys.delete(e.code);
+  });
+
+  window.addEventListener("blur", () => {
+    heldKeys.clear();
   });
 
   window.addEventListener("resize", resize);

@@ -35,6 +35,10 @@
           <span class="metric-label">WIND</span>
           <span id="metric-wind" class="metric-val">8.5 m/s</span>
         </div>
+        <div class="metric-chip coral">
+          <span class="metric-label">HEAT</span>
+          <span id="metric-heat" class="metric-val">35°C</span>
+        </div>
         <div class="metric-chip amber">
           <span class="metric-label">GEAR RPM</span>
           <span id="metric-rpm" class="metric-val">0</span>
@@ -120,29 +124,29 @@
           <div class="instr-item">
             <span class="instr-badge sky">1</span>
             <div>
-              <strong>Drive the Wind &amp; Levers</strong>
-              <span>Drag the brass levers on the deck, slide Wind Speed, or press <kbd>G</kbd>.</span>
+              <strong>Bend Metallic Strips</strong>
+              <span>Drag the tower strips with your mouse, or hold <kbd>&larr;</kbd> <kbd>&rarr;</kbd> / <kbd>[</kbd> <kbd>]</kbd> to flex &amp; release.</span>
             </div>
           </div>
           <div class="instr-item">
-            <span class="instr-badge amber">2</span>
+            <span class="instr-badge coral">2</span>
             <div>
-              <strong>Store &amp; Release Water</strong>
-              <span>Press <kbd>V</kbd> to close the Spillway and build water head, then open for a power surge.</span>
+              <strong>Adjust Strip Heat</strong>
+              <span>Slide Heat, drag the Heat lever, or press <kbd>&uarr;</kbd> <kbd>&darr;</kbd> / <kbd>W</kbd> <kbd>S</kbd> (<kbd>Shift+Scroll</kbd>).</span>
             </div>
           </div>
           <div class="instr-item">
             <span class="instr-badge aqua">3</span>
             <div>
-              <strong>Inspect &amp; Learn</strong>
-              <span>Click any sculpture part to view its formula, live RPM, torque, and fun science facts.</span>
+              <strong>Operate the System</strong>
+              <span><kbd>Z</kbd>/<kbd>X</kbd> Wind, <kbd>C</kbd> Clutch, <kbd>G</kbd> Gust, <kbd>V</kbd> Spillway, <kbd>D</kbd> Mode, <kbd>R</kbd> Reset, <kbd>Space</kbd> Pause.</span>
             </div>
           </div>
           <div class="instr-item">
             <span class="instr-badge emerald">4</span>
             <div>
-              <strong>Use Lab Overlays</strong>
-              <span>Toggle <kbd>E</kbd> Energy Flow, <kbd>L</kbd> Labels, <kbd>D</kbd> Wind Mode, <kbd>M</kbd> Sound, or <kbd>Space</kbd> Pause.</span>
+              <strong>Inspect &amp; Overlays</strong>
+              <span>Click any sculpture part to learn its formula. Toggle <kbd>E</kbd> Flow, <kbd>L</kbd> Labels, or <kbd>M</kbd> Sound.</span>
             </div>
           </div>
         </div>
@@ -192,23 +196,37 @@
         <input id="wind-slider" type="range" min="0" max="20" step="0.5" value="8.5" />
       </div>
 
+      <div class="slider-group heat-slider-group">
+        <label for="heat-slider" class="ctrl-label">
+          <span>STRIP HEAT</span>
+          <strong id="heat-label-val">35°C</strong>
+        </label>
+        <input id="heat-slider" class="heat-range" type="range" min="20" max="120" step="1" value="35" />
+      </div>
+
       <div class="dock-divider"></div>
 
       <div class="btn-group">
         <button id="btn-gust" class="pill-btn accent-sky" type="button" title="Trigger a strong wind gust (G)">
-          Gust Burst
+          Gust
+        </button>
+        <button id="btn-clutch" class="pill-btn" type="button" title="Cycle gear clutch ratio (C)">
+          Clutch: 1.0&times;
         </button>
         <button id="btn-dir" class="pill-btn" type="button" title="Cycle wind mode (D)">
           Mode: Auto
         </button>
         <button id="btn-valve" class="pill-btn toggle active" type="button" aria-pressed="true" title="Open or close upper tank spillway (V)">
-          Spillway: Open
+          Spillway: 100%
         </button>
         <button id="btn-flow" class="pill-btn toggle active" type="button" aria-pressed="true" title="Show energy flow arrows (E)">
-          Energy Flow
+          Flow
         </button>
         <button id="btn-labels" class="pill-btn toggle active" type="button" aria-pressed="true" title="Show educational diagram callouts (L)">
           Labels
+        </button>
+        <button id="btn-reset" class="pill-btn" type="button" title="Reset levers, heat &amp; water (R)">
+          Reset
         </button>
         <button id="btn-mute" class="pill-btn icon-only" type="button" aria-pressed="false" title="Toggle ambient sound (M)" aria-label="Toggle Sound">
           <svg id="icon-sound-on" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
