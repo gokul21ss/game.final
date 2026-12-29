@@ -109,6 +109,52 @@
       <div id="insp-fact" class="insp-fact"></div>
     </section>
 
+    <!-- Interactive Bimetallic Thermal Expansion Lab -->
+    <aside id="bimetal-panel" class="bimetal-panel" aria-label="Bimetallic strip thermal expansion simulator">
+      <div class="bimetal-head">
+        <div>
+          <span class="bimetal-eyebrow">BIMETALLIC SIMULATION</span>
+          <h2 class="bimetal-title">Expansion &amp; Bending Lab</h2>
+        </div>
+        <button id="btn-close-bimetal" class="close-btn" type="button" aria-label="Hide Bimetallic Lab">&times;</button>
+      </div>
+
+      <canvas id="bimetal-canvas" width="320" height="232" aria-label="Zoomed bimetallic strip bending simulation"></canvas>
+
+      <div class="metal-pair-row" role="group" aria-label="Select bonded metal pair">
+        <button class="metal-btn active" type="button" data-pair="brass-steel">Brass/Steel</button>
+        <button class="metal-btn" type="button" data-pair="al-invar">Al/Invar</button>
+        <button class="metal-btn" type="button" data-pair="cu-ni">Cu/Nickel</button>
+        <button class="metal-btn" type="button" data-pair="steel-steel">Steel/Steel</button>
+        <button class="metal-btn" type="button" data-pair="invar-brass">Invar/Brass</button>
+      </div>
+
+      <div class="temp-preset-row">
+        <button id="btn-temp-cold" class="temp-chip cold" type="button">Cool 0&deg;C</button>
+        <button id="btn-temp-room" class="temp-chip room" type="button">Room 25&deg;C</button>
+        <button id="btn-temp-hot" class="temp-chip hot" type="button">Heat 120&deg;C</button>
+      </div>
+
+      <div class="bimetal-readout">
+        <div>
+          <span class="bm-lbl">&Delta;T (vs 25&deg;C)</span>
+          <strong id="bm-dt">+10&deg;C</strong>
+        </div>
+        <div>
+          <span class="bm-lbl">&Delta;&alpha; (10<sup>-6</sup>/&deg;C)</span>
+          <strong id="bm-da">+7.0</strong>
+        </div>
+        <div>
+          <span class="bm-lbl">BEND ANGLE</span>
+          <strong id="bm-angle">+12&deg;</strong>
+        </div>
+      </div>
+
+      <p id="bm-explain" class="bm-explain">
+        Brass expands faster than Steel when heated, pushing the strip to curve toward the Steel side.
+      </p>
+    </aside>
+
     <!-- Start Overlay: Title, Instructions, Difficulty & Play Button -->
     <section id="start-overlay" class="start-overlay" role="dialog" aria-modal="true" aria-labelledby="start-title">
       <div class="start-card">
@@ -132,7 +178,7 @@
             <span class="instr-badge coral">2</span>
             <div>
               <strong>Adjust Strip Heat</strong>
-              <span>Slide Heat, drag the Heat lever, or press <kbd>&uarr;</kbd> <kbd>&darr;</kbd> / <kbd>W</kbd> <kbd>S</kbd> (<kbd>Shift+Scroll</kbd>).</span>
+              <span>Slide Temp (0–120°C), drag the Heat lever, or press <kbd>&uarr;</kbd> <kbd>&darr;</kbd> / <kbd>W</kbd> <kbd>S</kbd>. Press <kbd>B</kbd> for the Metal Lab.</span>
             </div>
           </div>
           <div class="instr-item">
@@ -198,10 +244,10 @@
 
       <div class="slider-group heat-slider-group">
         <label for="heat-slider" class="ctrl-label">
-          <span>STRIP HEAT</span>
+          <span>TEMP (T₀ 25°C)</span>
           <strong id="heat-label-val">35°C</strong>
         </label>
-        <input id="heat-slider" class="heat-range" type="range" min="20" max="120" step="1" value="35" />
+        <input id="heat-slider" class="heat-range" type="range" min="0" max="120" step="1" value="35" />
       </div>
 
       <div class="dock-divider"></div>
@@ -224,6 +270,9 @@
         </button>
         <button id="btn-labels" class="pill-btn toggle active" type="button" aria-pressed="true" title="Show educational diagram callouts (L)">
           Labels
+        </button>
+        <button id="btn-bimetal" class="pill-btn toggle active" type="button" aria-pressed="true" title="Toggle Bimetallic Bending Lab (B)">
+          Metal Lab
         </button>
         <button id="btn-reset" class="pill-btn" type="button" title="Reset levers, heat &amp; water (R)">
           Reset

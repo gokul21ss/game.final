@@ -34,7 +34,21 @@
   const btnValve = document.getElementById("btn-valve");
   const btnFlow = document.getElementById("btn-flow");
   const btnLabels = document.getElementById("btn-labels");
+  const btnBimetal = document.getElementById("btn-bimetal");
   const btnReset = document.getElementById("btn-reset");
+
+  const bimetalPanel = document.getElementById("bimetal-panel");
+  const bimetalCanvas = document.getElementById("bimetal-canvas");
+  const bmCtx = bimetalCanvas ? bimetalCanvas.getContext("2d") : null;
+  const btnCloseBimetal = document.getElementById("btn-close-bimetal");
+  const btnTempCold = document.getElementById("btn-temp-cold");
+  const btnTempRoom = document.getElementById("btn-temp-room");
+  const btnTempHot = document.getElementById("btn-temp-hot");
+  const bmDtEl = document.getElementById("bm-dt");
+  const bmDaEl = document.getElementById("bm-da");
+  const bmAngleEl = document.getElementById("bm-angle");
+  const bmExplainEl = document.getElementById("bm-explain");
+  const metalBtns = Array.from(document.querySelectorAll(".metal-btn"));
   const btnMute = document.getElementById("btn-mute");
   const btnPause = document.getElementById("btn-pause");
   const iconSoundOn = document.getElementById("icon-sound-on");
@@ -119,7 +133,86 @@
   let gustBoost = 0;
   let windSpeed = 8.5; // effective magnitude m/s
   let windDir = 1; // +1 right, -1 left
-  let heatTemp = 35; // °C (20..120) — thermal expansion curls metallic strips & boosts updraft!
+  let heatTemp = 35; // °C (0..120, reference T0 = 25°C) — thermal expansion curls bimetallic strips!
+  const REF_TEMP = 25;
+  let showBimetalLab = true;
+  let selectedPairKey = "brass-steel";
+
+  // Real linear thermal expansion coefficients α (×10⁻⁶ / °C)
+  const METAL_PAIRS = {
+    "brass-steel": {
+      aName: "Brass",
+      aAlpha: 19.0,
+      aColor: "#e8b343",
+      aRim: "#a87414",
+      bName: "Steel",
+      bAlpha: 12.0,
+      bColor: "#7e95a8",
+      bRim: "#445869",
+    },
+    "al-invar": {
+      aName: "Aluminum",
+      aAlpha: 23.0,
+      aColor: "#cddce8",
+      aRim: "#7d93a6",
+      bName: "Invar",
+      bAlpha: 1.2,
+      bColor: "#506478",
+      bRim: "#293947",
+    },
+    "cu-ni": {
+      aName: "Copper",
+      aAlpha: 16.5,
+      aColor: "#dd7d4c",
+      aRim: "#964620",
+      bName: "Nickel",
+      bAlpha: 13.0,
+      bColor: "#9fb0b8",
+      bRim: "#5c6f78",
+    },
+    "steel-steel": {
+      aName: "Steel",
+      aAlpha: 12.0,
+      aColor: "#8ea4b5",
+      aRim: "#4a6173",
+      bName: "Steel",
+      bAlpha: 12.0,
+      bColor: "#6e8699",
+      bRim: "#394e5f",
+    },
+    "invar-brass": {
+      aName: "Invar",
+      aAlpha: 1.2,
+      aColor: "#506478",
+      aRim: "#293947",
+      bName: "Brass",
+      bAlpha: 19.0,
+      bColor: "#e8b343",
+      bRim: "#a87414",
+    },
+  };
+
+  // Precomputed atomic lattice positions for the zoomed Bimetallic Lab
+  const LAB_ATOMS = [];
+  for (let row = 0; row < 2; row++) {
+    for (let col = 0; col < 10; col++) {
+      LAB_ATOMS.push({ row, u: (col + 0.5) / 10, phase: Math.random() * Math.PI * 2 });
+    }
+  }
+
+  function computeBimetalPhysics() {
+    const pair = METAL_PAIRS[selectedPairKey] || METAL_PAIRS["brass-steel"];
+    const dT = heatTemp - REF_TEMP; // can be negative (cooling) or positive (heating)!
+    const dAlpha = pair.aAlpha - pair.bAlpha; // ×10⁻⁶ / °C
+    // Visual amplification of realistic α*L*ΔT ratio while keeping exact sign & proportions
+    // Max dAlpha*dT ≈ 21.8 * 95 = 2071 → maps smoothly to ~85° bend arc
+    const bendRad = clamp((dAlpha * dT) / 1380, -1.65, 1.65);
+    const bendDeg = (bendRad * 180) / Math.PI;
+    // Unbonded fractional expansion (for side-by-side comparison bars, magnified 600× visually)
+    const expA = pair.aAlpha * dT * 1e-6; // real strain ΔL/L0
+    const expB = pair.bAlpha * dT * 1e-6;
+    return { pair, dT, dAlpha, bendRad, bendDeg, expA, expB };
+  }
   let manualBend = 0; // -1..+1 direct mouse/keyboard bending of metallic strips
   let bendVelocity = 0;
   let bendingStrips = false;
@@ -199,17 +292,17 @@
     },
     {
       id: "heat",
-      label: "HEAT",
-      sub: "W / S • 20–120°C",
+      label: "TEMP",
+      sub: "W / S • 0–120°C",
       color: "#e75c54",
       dark: "#a4332d",
       x: 360,
       y: 650,
       w: 156,
       kind: "horizontal",
-      getNorm: () => clamp((heatTemp - 20) / 100, 0, 1),
+      getNorm: () => clamp(heatTemp / 120, 0, 1),
       setNorm: (t) => {
-        setHeatTemp(Math.round(20 + clamp(t, 0, 1) * 100));
+        setHeatTemp(Math.round(clamp(t, 0, 1) * 120));
       },
       readout: () => `${Math.round(heatTemp)}°C`,
     },
@@ -601,6 +694,12 @@
     inspStat2Label.textContent = info.stat2Label;
     inspFact.textContent = info.fact;
     inspCard.classList.remove("hidden");
+    // Hide the Bimetallic Lab while reading a specific part card so panels never stack
+    if (showBimetalLab) {
+      showBimetalLab = false;
+      bimetalPanel.classList.add("hidden");
+      syncToggleBtn(btnBimetal, false);
+    }
     updateInspectorLive();
   }
 
@@ -650,12 +749,12 @@
       if (heldKeys.has("KeyX")) setWindSpeed(baseWindSpeed + dt * 8);
     }
 
-    // Heat convection bonus (warm air rising accelerates rotor slightly)
-    const heatNorm = clamp((heatTemp - 20) / 100, 0, 1);
-    const thermalUpdraft = heatNorm * 2.4;
+    // Heat convection bonus (warm air rising accelerates rotor slightly; cooling settles it)
+    const heatNorm = clamp(heatTemp / 120, 0, 1);
+    const thermalUpdraft = clamp((heatTemp - REF_TEMP) / 95, 0, 1) * 2.4;
 
     // Emit rising warm thermal wave particles near the metallic strips tower
-    if (heatNorm > 0.14 && heatWaves.length < 28 && Math.random() < heatNorm * 0.45) {
+    if (heatTemp > 38 && heatWaves.length < 28 && Math.random() < clamp((heatTemp - 30) / 90, 0, 1) * 0.45) {
       heatWaves.push({
         x: TOWER_X - 75 + rand(0, 150),
         y: FLOOR_Y - 38,
@@ -1164,8 +1263,9 @@
     ctx.roundRect(TOWER_X - 10, ROTOR_Y - 12, 20, FLOOR_Y - 22 - (ROTOR_Y - 12), 6);
     ctx.fill();
 
-    // Sweeping flexing metallic strips attached along the tower head
-    const heatNorm = clamp((heatTemp - 20) / 100, 0, 1);
+    // Sweeping flexing bimetallic strips attached along the tower head
+    const heatNorm = clamp(heatTemp / 120, 0, 1);
+    const bm = computeBimetalPhysics();
 
     // Radiant heat emitter base & rising convection shimmer waves
     if (heatNorm > 0.08) {
@@ -1218,45 +1318,58 @@
     for (let i = 0; i < strips.length; i++) {
       const st = strips[i];
       const wave = Math.sin(elapsed * st.freq * (0.6 + windSpeed * 0.1) + st.phase);
-      // Bimetallic thermal curl bends alternating strips further apart as heat rises!
-      const thermalCurl = (i % 2 === 0 ? 1 : -0.75) * heatNorm * 48;
+      // True differential thermal bending driven by selected metal pair (Δα × ΔT)!
+      const bimetalDeflect = bm.bendRad * 92;
       const userDeflect = manualBend * 105;
-      const sway = (flexAmount * 36) + wave * (10 + windSpeed * 1.4) + thermalCurl + userDeflect;
+      const sway = (flexAmount * 36) + wave * (10 + windSpeed * 1.4) + bimetalDeflect + userDeflect;
+      const baseX = TOWER_X;
+      const baseY = ROTOR_Y + (i - 3) * 10;
       const tipX = TOWER_X + Math.cos(st.baseAngle) * st.len * 0.55 + sway;
-      const tipY = ROTOR_Y + Math.sin(st.baseAngle) * st.len * 0.85 - Math.abs(wave) * 14 + heatNorm * 16 + Math.abs(manualBend) * 18;
-      const cpX = TOWER_X + sway * 0.45 + Math.cos(st.baseAngle - 0.5) * 44;
+      const tipY = ROTOR_Y + Math.sin(st.baseAngle) * st.len * 0.85 - Math.abs(wave) * 14 + Math.abs(bm.bendRad) * 20 + Math.abs(manualBend) * 18;
+      const cpX = TOWER_X + sway * 0.42 + Math.cos(st.baseAngle - 0.5) * 44;
       const cpY = ROTOR_Y + Math.sin(st.baseAngle) * 34 - 28;
 
+      // Approximate tangent normal offset so BOTH bonded metal layers are visible!
+      const nx = 0;
+      const ny = st.w * 0.28;
+
       ctx.save();
-      ctx.strokeStyle = getStripGradient(st.mat, TOWER_X, ROTOR_Y, tipX, tipY, elapsed * 2.5 + st.phase);
-      ctx.lineWidth = st.w * (0.72 + 0.28 * Math.cos(elapsed * 2 + st.phase));
       ctx.lineCap = "round";
-      ctx.shadowColor = heatNorm > 0.35 ? `rgba(255, 118, 66, ${(heatNorm * 0.55).toFixed(2)})` : "rgba(23, 48, 66, 0.18)";
-      ctx.shadowBlur = heatNorm > 0.35 ? 12 + heatNorm * 10 : 8;
-      ctx.shadowOffsetY = 4;
+      ctx.shadowColor = heatTemp > 60 ? `rgba(255, 118, 66, ${(clamp((heatTemp - 60) / 60, 0, 1) * 0.5).toFixed(2)})` : "rgba(23, 48, 66, 0.18)";
+      ctx.shadowBlur = heatTemp > 60 ? 14 : 7;
+      ctx.shadowOffsetY = 3;
+
+      // Layer A (top/outer bonded metal)
+      ctx.strokeStyle = bm.pair.aColor;
+      ctx.lineWidth = Math.max(5.5, st.w * 0.52);
       ctx.beginPath();
-      ctx.moveTo(TOWER_X, ROTOR_Y + (i - 3) * 10);
+      ctx.moveTo(baseX + nx, baseY - ny);
+      ctx.quadraticCurveTo(cpX + nx, cpY - ny, tipX + nx, tipY - ny);
+      ctx.stroke();
+
+      // Layer B (bottom/inner bonded metal)
+      ctx.shadowColor = "transparent";
+      ctx.strokeStyle = bm.pair.bColor;
+      ctx.lineWidth = Math.max(5.5, st.w * 0.52);
+      ctx.beginPath();
+      ctx.moveTo(baseX - nx, baseY + ny);
+      ctx.quadraticCurveTo(cpX - nx, cpY + ny, tipX - nx, tipY + ny);
+      ctx.stroke();
+
+      // Crisp dark bond seam line between the two metals
+      ctx.strokeStyle = "rgba(23, 48, 66, 0.36)";
+      ctx.lineWidth = 1.2;
+      ctx.beginPath();
+      ctx.moveTo(baseX, baseY);
       ctx.quadraticCurveTo(cpX, cpY, tipX, tipY);
       ctx.stroke();
 
-      // Subtle warm thermal tint sheen when heated
-      if (heatNorm > 0.25) {
-        ctx.shadowColor = "transparent";
-        ctx.strokeStyle = `rgba(255, 128, 72, ${((heatNorm - 0.2) * 0.38).toFixed(3)})`;
-        ctx.lineWidth = st.w * 0.65;
-        ctx.beginPath();
-        ctx.moveTo(TOWER_X, ROTOR_Y + (i - 3) * 10);
-        ctx.quadraticCurveTo(cpX, cpY, tipX, tipY);
-        ctx.stroke();
-      }
-
-      // Specular metallic pinstripe highlight
-      ctx.shadowColor = "transparent";
-      ctx.strokeStyle = "rgba(255, 255, 255, 0.65)";
-      ctx.lineWidth = 2.2;
+      // Specular metallic highlight sheen
+      ctx.strokeStyle = "rgba(255, 255, 255, 0.55)";
+      ctx.lineWidth = 1.8;
       ctx.beginPath();
-      ctx.moveTo(TOWER_X, ROTOR_Y + (i - 3) * 10 - 2);
-      ctx.quadraticCurveTo(cpX, cpY - 2, tipX, tipY - 2);
+      ctx.moveTo(baseX, baseY - ny - 1.5);
+      ctx.quadraticCurveTo(cpX, cpY - ny - 1.5, tipX, tipY - ny - 1.5);
       ctx.stroke();
       ctx.restore();
     }
@@ -1984,6 +2097,263 @@
     ctx.restore();
   }
 
+  function renderBimetalLab() {
+    if (!bmCtx || !showBimetalLab) return;
+    const { pair, dT, dAlpha, bendRad, bendDeg, expA, expB } = computeBimetalPhysics();
+
+    // Update numeric readouts & plain-English educational explanation
+    if (bmDtEl) bmDtEl.textContent = `${dT >= 0 ? "+" : ""}${Math.round(dT)}°C`;
+    if (bmDaEl) bmDaEl.textContent = `${dAlpha >= 0 ? "+" : ""}${dAlpha.toFixed(1)}`;
+    if (bmAngleEl) bmAngleEl.textContent = `${bendDeg >= 0 ? "+" : ""}${Math.round(bendDeg)}°`;
+    if (bmExplainEl) {
+      if (Math.abs(dAlpha) < 0.01) {
+        bmExplainEl.textContent = `Control test: Both layers are ${pair.aName} (same α). They expand equally, so the strip stays perfectly straight!`;
+      } else if (Math.abs(dT) < 1) {
+        bmExplainEl.textContent = `At room temperature (25°C), ΔT = 0°C. Slide Temp up or click Heat 120°C / Cool 0°C to watch differential bending!`;
+      } else if (dT > 0) {
+        const longer = dAlpha > 0 ? pair.aName : pair.bName;
+        const shorter = dAlpha > 0 ? pair.bName : pair.aName;
+        bmExplainEl.textContent = `Heated (+${Math.round(dT)}°C): ${longer} expands more than ${shorter}, forcing the bonded strip to bend toward the ${shorter} side.`;
+      } else {
+        const shrinksMore = dAlpha > 0 ? pair.aName : pair.bName;
+        const staysLonger = dAlpha > 0 ? pair.bName : pair.aName;
+        bmExplainEl.textContent = `Cooled (${Math.round(dT)}°C): ${shrinksMore} shrinks more than ${staysLonger}, reversing the curve toward the ${shrinksMore} side!`;
+      }
+    }
+
+    const w = bimetalCanvas.width;
+    const h = bimetalCanvas.height;
+    bmCtx.clearRect(0, 0, w, h);
+
+    // Background subtly shifts cool blue when cold, warm peach when hot
+    const bgGrad = bmCtx.createLinearGradient(0, 0, 0, h);
+    if (dT < -3) {
+      const c = clamp(Math.abs(dT) / 25, 0, 1);
+      bgGrad.addColorStop(0, `rgba(210, 236, 255, ${0.4 + c * 0.45})`);
+      bgGrad.addColorStop(1, "#f8fbfe");
+    } else if (dT > 3) {
+      const c = clamp(dT / 95, 0, 1);
+      bgGrad.addColorStop(0, `rgba(255, 218, 198, ${0.28 + c * 0.55})`);
+      bgGrad.addColorStop(1, "#fffaf6");
+    } else {
+      bgGrad.addColorStop(0, "#eef6fb");
+      bgGrad.addColorStop(1, "#f8fbfe");
+    }
+    bmCtx.fillStyle = bgGrad;
+    bmCtx.fillRect(0, 0, w, h);
+
+    // Subtle measurement grid
+    bmCtx.strokeStyle = "rgba(23, 48, 66, 0.06)";
+    bmCtx.lineWidth = 1;
+    bmCtx.beginPath();
+    for (let gx = 20; gx < w; gx += 20) {
+      bmCtx.moveTo(gx, 0);
+      bmCtx.lineTo(gx, h);
+    }
+    for (let gy = 20; gy < h; gy += 20) {
+      bmCtx.moveTo(0, gy);
+      bmCtx.lineTo(w, gy);
+    }
+    bmCtx.stroke();
+
+    // === Top Half: Bonded Bimetallic Strip Bending into True Circular Arc ===
+    const anchorX = 160;
+    const anchorY = 148;
+    const stripLen = 104;
+    const layerThick = 11;
+
+    // Clamped mounting base
+    bmCtx.fillStyle = "#2b4a5e";
+    bmCtx.beginPath();
+    bmCtx.roundRect(anchorX - 30, anchorY - 2, 60, 16, 4);
+    bmCtx.fill();
+
+    // Reference straight dashed axis (shows ΔT = 0 position)
+    bmCtx.save();
+    bmCtx.strokeStyle = "rgba(23, 48, 66, 0.22)";
+    bmCtx.lineWidth = 1.4;
+    bmCtx.setLineDash([4, 4]);
+    bmCtx.beginPath();
+    bmCtx.moveTo(anchorX, anchorY);
+    bmCtx.lineTo(anchorX, anchorY - stripLen - 12);
+    bmCtx.stroke();
+    bmCtx.setLineDash([]);
+    bmCtx.restore();
+
+    // Sample points along circular arc of angle bendRad (with manual bend preview subtly added? Keep lab pure thermal!)
+    const segs = 28;
+    const ptsA = [];
+    const ptsB = [];
+    const ptsMid = [];
+    const halfT = layerThick * 0.5;
+    for (let i = 0; i <= segs; i++) {
+      const u = i / segs;
+      const s = u * stripLen;
+      let cx, cy, nx, ny;
+      if (Math.abs(bendRad) < 0.008) {
+        cx = anchorX;
+        cy = anchorY - s;
+        nx = -1;
+        ny = 0;
+      } else {
+        const R = stripLen / bendRad; // signed radius of curvature
+        const theta = bendRad * u;
+        cx = anchorX + R * (1 - Math.cos(theta));
+        cy = anchorY - R * Math.sin(theta);
+        nx = -Math.cos(theta);
+        ny = Math.sin(theta);
+      }
+      ptsMid.push({ x: cx, y: cy, nx, ny });
+      ptsA.push({ x: cx + nx * halfT, y: cy + ny * halfT });
+      ptsB.push({ x: cx - nx * halfT, y: cy - ny * halfT });
+    }
+
+    // Draw Layer A (left side of straight strip)
+    bmCtx.save();
+    bmCtx.lineCap = "butt";
+    bmCtx.lineJoin = "round";
+    bmCtx.strokeStyle = pair.aColor;
+    bmCtx.lineWidth = layerThick;
+    bmCtx.beginPath();
+    ptsA.forEach((p, idx) => (idx === 0 ? bmCtx.moveTo(p.x, p.y) : bmCtx.lineTo(p.x, p.y)));
+    bmCtx.stroke();
+
+    // Draw Layer B (right side of straight strip)
+    bmCtx.strokeStyle = pair.bColor;
+    bmCtx.lineWidth = layerThick;
+    bmCtx.beginPath();
+    ptsB.forEach((p, idx) => (idx === 0 ? bmCtx.moveTo(p.x, p.y) : bmCtx.lineTo(p.x, p.y)));
+    bmCtx.stroke();
+
+    // Bonded weld seam with small rivet dots
+    bmCtx.strokeStyle = "rgba(23, 48, 66, 0.55)";
+    bmCtx.lineWidth = 1.4;
+    bmCtx.beginPath();
+    ptsMid.forEach((p, idx) => (idx === 0 ? bmCtx.moveTo(p.x, p.y) : bmCtx.lineTo(p.x, p.y)));
+    bmCtx.stroke();
+
+    // Vibrating atomic lattice dots (jiggle faster with temperature!)
+    const jiggleAmp = 0.4 + clamp(heatTemp / 120, 0, 1) * 1.9;
+    const jiggleFreq = 6 + clamp(heatTemp / 120, 0, 1) * 18;
+    for (const atom of LAB_ATOMS) {
+      const idx = Math.min(segs, Math.round(atom.u * segs));
+      const base = atom.row === 0 ? ptsA[idx] : ptsB[idx];
+      const jx = Math.sin(elapsed * jiggleFreq + atom.phase) * jiggleAmp;
+      const jy = Math.cos(elapsed * jiggleFreq * 1.13 + atom.phase) * jiggleAmp;
+      bmCtx.fillStyle = atom.row === 0 ? "rgba(255, 255, 255, 0.8)" : "rgba(255, 238, 200, 0.72)";
+      bmCtx.beginPath();
+      bmCtx.arc(base.x + jx, base.y + jy, 1.8, 0, Math.PI * 2);
+      bmCtx.fill();
+    }
+
+    // Metal side legend labels at top corners
+    bmCtx.font = "800 10px ui-sans-serif, system-ui, sans-serif";
+    bmCtx.textBaseline = "middle";
+    bmCtx.textAlign = "left";
+    bmCtx.fillStyle = pair.aColor;
+    bmCtx.fillRect(10, 12, 10, 10);
+    bmCtx.strokeStyle = pair.aRim;
+    bmCtx.lineWidth = 1;
+    bmCtx.strokeRect(10, 12, 10, 10);
+    bmCtx.fillStyle = "#173042";
+    bmCtx.fillText(`${pair.aName} (α=${pair.aAlpha})`, 24, 17);
+
+    bmCtx.fillStyle = pair.bColor;
+    bmCtx.fillRect(10, 27, 10, 10);
+    bmCtx.strokeStyle = pair.bRim;
+    bmCtx.strokeRect(10, 27, 10, 10);
+    bmCtx.fillStyle = "#173042";
+    bmCtx.fillText(`${pair.bName} (α=${pair.bAlpha})`, 24, 32);
+
+    // Bending direction arrow from straight line to bent tip
+    const tip = ptsMid[segs];
+    if (Math.abs(bendDeg) >= 3) {
+      bmCtx.strokeStyle = "#e75c54";
+      bmCtx.fillStyle = "#e75c54";
+      bmCtx.lineWidth = 2;
+      bmCtx.beginPath();
+      bmCtx.moveTo(anchorX, anchorY - stripLen * 0.72);
+      bmCtx.quadraticCurveTo(
+        (anchorX + tip.x) * 0.5,
+        anchorY - stripLen * 0.92,
+        tip.x,
+        tip.y
+      );
+      bmCtx.stroke();
+      bmCtx.beginPath();
+      bmCtx.arc(tip.x, tip.y, 3.5, 0, Math.PI * 2);
+      bmCtx.fill();
+    }
+
+    // Live temperature stamp top-right
+    bmCtx.textAlign = "right";
+    bmCtx.font = "900 13px ui-monospace, Consolas, monospace";
+    bmCtx.fillStyle = dT > 8 ? "#d94f3d" : dT < -3 ? "#0e7fc4" : "#365063";
+    bmCtx.fillText(`${Math.round(heatTemp)}°C`, w - 12, 19);
+    bmCtx.restore();
+
+    // === Bottom Section: Unbonded Comparison Bars (Magnified ΔL) ===
+    const barX = 76;
+    const baseBarW = 160;
+    const scaleMag = 32000; // visual magnification so micro-strain ΔL/L0 reads clearly!
+    const lenA = clamp(baseBarW + expA * scaleMag, 95, 226);
+    const lenB = clamp(baseBarW + expB * scaleMag, 95, 226);
+
+    bmCtx.save();
+    bmCtx.fillStyle = "rgba(23, 48, 66, 0.05)";
+    bmCtx.fillRect(0, 170, w, 62);
+    bmCtx.strokeStyle = "rgba(23, 48, 66, 0.12)";
+    bmCtx.beginPath();
+    bmCtx.moveTo(0, 170);
+    bmCtx.lineTo(w, 170);
+    bmCtx.stroke();
+
+    bmCtx.font = "800 9px ui-monospace, Consolas, monospace";
+    bmCtx.fillStyle = "#4e6b7e";
+    bmCtx.textAlign = "left";
+    bmCtx.fillText("IF SEPARATED (EXAGGERATED LENGTH ΔL):", 10, 181);
+
+    // L0 reference dashed vertical line
+    bmCtx.strokeStyle = "rgba(23, 48, 66, 0.35)";
+    bmCtx.setLineDash([3, 3]);
+    bmCtx.beginPath();
+    bmCtx.moveTo(barX + baseBarW, 188);
+    bmCtx.lineTo(barX + baseBarW, 225);
+    bmCtx.stroke();
+    bmCtx.setLineDash([]);
+
+    // Bar A
+    bmCtx.fillStyle = "#173042";
+    bmCtx.font = "800 10px ui-sans-serif, system-ui, sans-serif";
+    bmCtx.textAlign = "right";
+    bmCtx.fillText(pair.aName, barX - 6, 198);
+    bmCtx.fillStyle = pair.aColor;
+    bmCtx.strokeStyle = pair.aRim;
+    bmCtx.lineWidth = 1.2;
+    bmCtx.beginPath();
+    bmCtx.roundRect(barX, 191, lenA, 12, 3);
+    bmCtx.fill();
+    bmCtx.stroke();
+
+    // Bar B
+    bmCtx.fillStyle = "#173042";
+    bmCtx.fillText(pair.bName, barX - 6, 217);
+    bmCtx.fillStyle = pair.bColor;
+    bmCtx.strokeStyle = pair.bRim;
+    bmCtx.beginPath();
+    bmCtx.roundRect(barX, 210, lenB, 12, 3);
+    bmCtx.fill();
+    bmCtx.stroke();
+
+    // Exact micro-strain readouts on far right
+    bmCtx.textAlign = "right";
+    bmCtx.font = "800 9.5px ui-monospace, Consolas, monospace";
+    bmCtx.fillStyle = "#173042";
+    bmCtx.fillText(`${expA >= 0 ? "+" : ""}${(expA * 1000).toFixed(2)}mm/m`, w - 8, 198);
+    bmCtx.fillText(`${expB >= 0 ? "+" : ""}${(expB * 1000).toFixed(2)}mm/m`, w - 8, 217);
+    bmCtx.restore();
+  }
+
   function render() {
     drawSkyAndBackdrop();
 
@@ -2006,6 +2376,8 @@
     drawEducationalLabels();
 
     ctx.restore();
+
+    renderBimetalLab();
   }
 
   function loop(now) {
@@ -2044,9 +2416,30 @@
   }
 
   function setHeatTemp(v) {
-    heatTemp = clamp(v, 20, 120);
+    heatTemp = clamp(v, 0, 120);
     heatSlider.value = String(Math.round(heatTemp));
     heatLabelVal.textContent = `${Math.round(heatTemp)}°C`;
+  }
+
+  function selectMetalPair(key) {
+    if (!METAL_PAIRS[key]) return;
+    selectedPairKey = key;
+    for (const btn of metalBtns) {
+      btn.classList.toggle("active", btn.dataset.pair === key);
+    }
+    renderBimetalLab();
+  }
+
+  function toggleBimetalLab(force) {
+    showBimetalLab = force === undefined ? !showBimetalLab : Boolean(force);
+    bimetalPanel.classList.toggle("hidden", !showBimetalLab);
+    syncToggleBtn(btnBimetal, showBimetalLab);
+    if (showBimetalLab) {
+      // Keep only one left-side floating panel open at a time for clean visual clarity
+      selectedPart = null;
+      inspCard.classList.add("hidden");
+      renderBimetalLab();
+    }
   }
 
   function syncClutchBtn() {
@@ -2119,6 +2512,14 @@
 
   btnClutch.addEventListener("click", cycleClutch);
   btnReset.addEventListener("click", resetSystem);
+  btnBimetal.addEventListener("click", () => toggleBimetalLab());
+  btnCloseBimetal.addEventListener("click", () => toggleBimetalLab(false));
+  btnTempCold.addEventListener("click", () => setHeatTemp(0));
+  btnTempRoom.addEventListener("click", () => setHeatTemp(25));
+  btnTempHot.addEventListener("click", () => setHeatTemp(120));
+  for (const btn of metalBtns) {
+    btn.addEventListener("click", () => selectMetalPair(btn.dataset.pair));
+  }
 
   btnGust.addEventListener("click", () => {
     gustBoost = Math.min(12, gustBoost + 7.5);
@@ -2356,6 +2757,18 @@
       btnFlow.click();
     } else if (e.code === "KeyL") {
       btnLabels.click();
+    } else if (e.code === "KeyB") {
+      toggleBimetalLab();
+    } else if (e.code === "Digit1") {
+      selectMetalPair("brass-steel");
+    } else if (e.code === "Digit2") {
+      selectMetalPair("al-invar");
+    } else if (e.code === "Digit3") {
+      selectMetalPair("cu-ni");
+    } else if (e.code === "Digit4") {
+      selectMetalPair("steel-steel");
+    } else if (e.code === "Digit5") {
+      selectMetalPair("invar-brass");
     } else if (e.code === "KeyM") {
       btnMute.click();
     } else if (e.code === "KeyR") {
