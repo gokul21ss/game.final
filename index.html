@@ -150,6 +150,36 @@
         </div>
       </div>
 
+      <!-- Adjustable Strip Positioning Controls -->
+      <div class="pos-controls">
+        <div class="pos-row">
+          <label for="strip-angle-slider">MOUNT ANGLE <small>(Q/A)</small></label>
+          <strong id="strip-angle-val">0&deg;</strong>
+        </div>
+        <input id="strip-angle-slider" type="range" min="-60" max="60" step="1" value="0" />
+
+        <div class="pos-row">
+          <label for="strip-len-slider">FREE LENGTH <small>(J/K)</small></label>
+          <strong id="strip-len-val">100%</strong>
+        </div>
+        <input id="strip-len-slider" type="range" min="40" max="100" step="1" value="100" />
+      </div>
+
+      <!-- Real-Time Bending Strength Meter -->
+      <div class="strength-box">
+        <div class="strength-head">
+          <span>BENDING STRENGTH</span>
+          <strong id="bm-strength-val">0% &bull; 0.0 mN&middot;m</strong>
+        </div>
+        <div class="strength-track">
+          <div id="bm-strength-fill" class="strength-fill"></div>
+        </div>
+        <div class="strength-sub">
+          <span id="bm-deflect-val">Deflection: 0.0 mm</span>
+          <span id="bm-strength-tier" class="strength-tier">IDLE</span>
+        </div>
+      </div>
+
       <p id="bm-explain" class="bm-explain">
         Brass expands faster than Steel when heated, pushing the strip to curve toward the Steel side.
       </p>

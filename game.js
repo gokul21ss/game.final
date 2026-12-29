@@ -51,6 +51,14 @@
   const bmDaEl = document.getElementById("bm-da");
   const bmAngleEl = document.getElementById("bm-angle");
   const bmExplainEl = document.getElementById("bm-explain");
+  const stripAngleSlider = document.getElementById("strip-angle-slider");
+  const stripAngleVal = document.getElementById("strip-angle-val");
+  const stripLenSlider = document.getElementById("strip-len-slider");
+  const stripLenVal = document.getElementById("strip-len-val");
+  const bmStrengthVal = document.getElementById("bm-strength-val");
+  const bmStrengthFill = document.getElementById("bm-strength-fill");
+  const bmDeflectVal = document.getElementById("bm-deflect-val");
+  const bmStrengthTier = document.getElementById("bm-strength-tier");
   const metalBtns = Array.from(document.querySelectorAll(".metal-btn"));
   const btnMute = document.getElementById("btn-mute");
   const btnPause = document.getElementById("btn-pause");
@@ -142,6 +150,8 @@
   let activeThermalHold = 0; // -1 cooling button held, +1 heating button held, 0 idle
   let thermalTrend = "HOLD"; // "HEATING" | "COOLING" | "HOLD"
   let prevHeatTemp = 35;
+  let stripMountAngleDeg = 0; // -60° to +60° adjustable mounting orientation
+  let stripFreeLenPct = 100; // 40% to 100% exposed free length outside the clamp
   const REF_TEMP = 25;
   const frostParticles = [];
   let showBimetalLab = true;
@@ -213,14 +223,29 @@
     const pair = METAL_PAIRS[selectedPairKey] || METAL_PAIRS["brass-steel"];
     const dT = heatTemp - REF_TEMP; // can be negative (cooling) or positive (heating)!
     const dAlpha = pair.aAlpha - pair.bAlpha; // ×10⁻⁶ / °C
-    // Visual amplification of realistic α*L*ΔT ratio while keeping exact sign & proportions
-    // Max dAlpha*dT ≈ 21.8 * 95 = 2071 → maps smoothly to ~85° bend arc
-    const bendRad = clamp((dAlpha * dT) / 1380, -1.65, 1.65);
+    const lenRatio = clamp(stripFreeLenPct / 100, 0.4, 1.0); // L_free / L_max
+    const mountRad = (stripMountAngleDeg * Math.PI) / 180;
+    // Curvature κ ∝ Δα * ΔT; total bend angle θ = κ * L_free!
+    const baseBendRad = (dAlpha * dT) / 1380;
+    const bendRad = clamp(baseBendRad * lenRatio, -1.65, 1.65);
     const bendDeg = (bendRad * 180) / Math.PI;
-    // Unbonded fractional expansion (for side-by-side comparison bars, magnified 600× visually)
+    // Unbonded fractional expansion (for side-by-side comparison bars, magnified visually)
     const expA = pair.aAlpha * dT * 1e-6; // real strain ΔL/L0
     const expB = pair.bAlpha * dT * 1e-6;
-    return { pair, dT, dAlpha, bendRad, bendDeg, expA, expB };
+    // Tip deflection δ ∝ κ * L² (quadratic growth with free length!)
+    const windCatch = Math.abs(Math.cos(mountRad)); // max wind force when facing wind squarely
+    const thermalDeflectMm = Math.abs(baseBendRad) * 18 * (lenRatio * lenRatio);
+    const windDeflectMm = (windSpeed / 20) * 6.5 * windCatch * (lenRatio * lenRatio);
+    const manualDeflectMm = Math.abs(manualBend) * 12 * lenRatio;
+    const deflectMm = thermalDeflectMm + windDeflectMm + manualDeflectMm;
+    // Bending strength / torque (mN·m): combines differential expansion force, wind catch & stiffness (1/L)
+    const stiffness = 1 / Math.max(0.45, lenRatio);
+    const torqueMnM =
+      Math.abs(dAlpha * dT) * 0.018 * (0.65 + 0.35 * stiffness) +
+      (windSpeed / 20) * 14 * windCatch * lenRatio +
+      Math.abs(manualBend) * 18 * stiffness;
+    const strengthPct = clamp((torqueMnM / 68) * 100, 0, 100);
+    return { pair, dT, dAlpha, lenRatio, mountRad, bendRad, bendDeg, expA, expB, windCatch, deflectMm, torqueMnM, strengthPct };
   }
   let manualBend = 0; // -1..+1 direct mouse/keyboard bending of metallic strips
   let bendVelocity = 0;
@@ -757,6 +782,10 @@
       }
       if (heldKeys.has("KeyZ")) setWindSpeed(baseWindSpeed - dt * 8);
       if (heldKeys.has("KeyX")) setWindSpeed(baseWindSpeed + dt * 8);
+      if (heldKeys.has("KeyQ")) setStripMountAngle(stripMountAngleDeg - dt * 55);
+      if (heldKeys.has("KeyA")) setStripMountAngle(stripMountAngleDeg + dt * 55);
+      if (heldKeys.has("KeyJ")) setStripFreeLen(stripFreeLenPct - dt * 45);
+      if (heldKeys.has("KeyK")) setStripFreeLen(stripFreeLenPct + dt * 45);
     }
 
     // Track live thermal status & animate visible thermometer liquid smoothly
@@ -1372,20 +1401,23 @@
     // Large visible glass-bulb Thermometer Gauge mounted cleanly beside the tower
     drawTemperatureGauge(94, 344, 186);
 
-    const flexAmount = clamp(windSpeed / 16, 0.08, 1.35) * windDir;
+    const flexAmount = clamp(windSpeed / 16, 0.08, 1.35) * windDir * bm.windCatch;
+    const towerLenMul = 0.55 + bm.lenRatio * 0.45;
     for (let i = 0; i < strips.length; i++) {
       const st = strips[i];
       const wave = Math.sin(elapsed * st.freq * (0.6 + windSpeed * 0.1) + st.phase);
-      // True differential thermal bending driven by selected metal pair (Δα × ΔT)!
-      const bimetalDeflect = bm.bendRad * 92;
-      const userDeflect = manualBend * 105;
-      const sway = (flexAmount * 36) + wave * (10 + windSpeed * 1.4) + bimetalDeflect + userDeflect;
+      // True differential thermal bending driven by selected metal pair (Δα × ΔT × L_free)!
+      const bimetalDeflect = bm.bendRad * 96 * bm.lenRatio;
+      const userDeflect = manualBend * 105 * bm.lenRatio;
+      const sway = (flexAmount * 36 * bm.lenRatio) + wave * (10 + windSpeed * 1.4) * bm.lenRatio + bimetalDeflect + userDeflect;
+      const effAngle = st.baseAngle + bm.mountRad * 0.72;
+      const effLen = st.len * towerLenMul;
       const baseX = TOWER_X;
       const baseY = ROTOR_Y + (i - 3) * 10;
-      const tipX = TOWER_X + Math.cos(st.baseAngle) * st.len * 0.55 + sway;
-      const tipY = ROTOR_Y + Math.sin(st.baseAngle) * st.len * 0.85 - Math.abs(wave) * 14 + Math.abs(bm.bendRad) * 20 + Math.abs(manualBend) * 18;
-      const cpX = TOWER_X + sway * 0.42 + Math.cos(st.baseAngle - 0.5) * 44;
-      const cpY = ROTOR_Y + Math.sin(st.baseAngle) * 34 - 28;
+      const tipX = TOWER_X + Math.cos(effAngle) * effLen * 0.55 + sway;
+      const tipY = ROTOR_Y + Math.sin(effAngle) * effLen * 0.85 - Math.abs(wave) * 14 + Math.abs(bm.bendRad) * 20 + Math.abs(manualBend) * 18;
+      const cpX = TOWER_X + sway * 0.42 + Math.cos(effAngle - 0.5) * 44 * towerLenMul;
+      const cpY = ROTOR_Y + Math.sin(effAngle) * 34 * towerLenMul - 28 * towerLenMul;
 
       // Approximate tangent normal offset so BOTH bonded metal layers are visible!
       const nx = 0;
@@ -1462,6 +1494,28 @@
     ctx.beginPath();
     ctx.arc(0, 0, 9, 0, Math.PI * 2);
     ctx.fill();
+    ctx.restore();
+
+    // Live floating Bending Strength pill right beneath the tower's top strips
+    ctx.save();
+    const bsCol =
+      bm.strengthPct >= 78 ? "#7c3aed" : bm.strengthPct >= 50 ? "#e75c54" : bm.strengthPct >= 22 ? "#e58e26" : "#0e9aa7";
+    const bx = TOWER_X + 66;
+    const by = 148;
+    ctx.fillStyle = "rgba(255, 255, 255, 0.9)";
+    ctx.strokeStyle = bsCol;
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.roundRect(bx, by, 108, 36, 10);
+    ctx.fill();
+    ctx.stroke();
+    ctx.fillStyle = "#4e6b7e";
+    ctx.font = "800 8.5px ui-sans-serif, system-ui, sans-serif";
+    ctx.textAlign = "left";
+    ctx.fillText("BEND STRENGTH", bx + 8, by + 11);
+    ctx.fillStyle = bsCol;
+    ctx.font = "900 10.5px ui-monospace, Consolas, monospace";
+    ctx.fillText(`${Math.round(bm.strengthPct)}% · ${bm.torqueMnM.toFixed(1)}mN·m`, bx + 8, by + 25);
     ctx.restore();
 
     // Small weathervane flag at top of tower
@@ -2275,12 +2329,27 @@
 
   function renderBimetalLab() {
     if (!bmCtx || !showBimetalLab) return;
-    const { pair, dT, dAlpha, bendRad, bendDeg, expA, expB } = computeBimetalPhysics();
+    const { pair, dT, dAlpha, lenRatio, mountRad, bendRad, bendDeg, expA, expB, deflectMm, torqueMnM, strengthPct } = computeBimetalPhysics();
 
-    // Update numeric readouts & plain-English educational explanation
+    // Update numeric readouts, positioning labels, bending strength meter & explanation
     if (bmDtEl) bmDtEl.textContent = `${dT >= 0 ? "+" : ""}${Math.round(dT)}°C`;
     if (bmDaEl) bmDaEl.textContent = `${dAlpha >= 0 ? "+" : ""}${dAlpha.toFixed(1)}`;
     if (bmAngleEl) bmAngleEl.textContent = `${bendDeg >= 0 ? "+" : ""}${Math.round(bendDeg)}°`;
+    if (stripAngleVal) stripAngleVal.textContent = `${Math.round(stripMountAngleDeg)}°`;
+    if (stripLenVal) stripLenVal.textContent = `${Math.round(stripFreeLenPct)}%`;
+    if (bmStrengthVal) bmStrengthVal.textContent = `${Math.round(strengthPct)}% • ${torqueMnM.toFixed(1)} mN·m`;
+    if (bmStrengthFill) bmStrengthFill.style.width = `${strengthPct.toFixed(1)}%`;
+    if (bmDeflectVal) bmDeflectVal.textContent = `Deflection: ${deflectMm.toFixed(1)} mm`;
+    if (bmStrengthTier) {
+      let tier = "IDLE";
+      let cls = "strength-tier";
+      if (strengthPct >= 78) { tier = "PEAK"; cls += " peak"; }
+      else if (strengthPct >= 50) { tier = "STRONG"; cls += " high"; }
+      else if (strengthPct >= 22) { tier = "MODERATE"; cls += " mid"; }
+      else if (strengthPct >= 4) { tier = "GENTLE"; cls += " low"; }
+      bmStrengthTier.textContent = tier;
+      bmStrengthTier.className = cls;
+    }
     if (bmExplainEl) {
       if (Math.abs(dAlpha) < 0.01) {
         bmExplainEl.textContent = `Control test: Both layers are ${pair.aName} (same α). They expand equally, so the strip stays perfectly straight!`;
@@ -2335,28 +2404,45 @@
     // === Top Half: Bonded Bimetallic Strip Bending into True Circular Arc ===
     const anchorX = 160;
     const anchorY = 148;
-    const stripLen = 104;
+    const stripLen = 104 * lenRatio;
+    const clampedStubLen = 104 - stripLen;
     const layerThick = 11;
 
-    // Clamped mounting base
-    bmCtx.fillStyle = "#2b4a5e";
-    bmCtx.beginPath();
-    bmCtx.roundRect(anchorX - 30, anchorY - 2, 60, 16, 4);
-    bmCtx.fill();
+    // Rotate entire strip assembly by adjustable mount angle!
+    bmCtx.save();
+    bmCtx.translate(anchorX, anchorY);
+    bmCtx.rotate(mountRad);
 
-    // Reference straight dashed axis (shows ΔT = 0 position)
+    // Clamped stub showing portion tucked behind the clamp when Free Length < 100%
+    if (clampedStubLen > 2) {
+      bmCtx.fillStyle = "rgba(43, 74, 94, 0.25)";
+      bmCtx.fillRect(-layerThick, 2, layerThick, Math.min(22, clampedStubLen));
+      bmCtx.fillStyle = "rgba(110, 134, 153, 0.25)";
+      bmCtx.fillRect(0, 2, layerThick, Math.min(22, clampedStubLen));
+    }
+
+    // Adjustable brass mounting clamp
+    bmCtx.fillStyle = "#2b4a5e";
+    bmCtx.strokeStyle = "#e8b343";
+    bmCtx.lineWidth = 2;
+    bmCtx.beginPath();
+    bmCtx.roundRect(-30, -2, 60, 15, 4);
+    bmCtx.fill();
+    bmCtx.stroke();
+
+    // Reference straight dashed axis (shows ΔT = 0 position at current mount angle)
     bmCtx.save();
     bmCtx.strokeStyle = "rgba(23, 48, 66, 0.22)";
     bmCtx.lineWidth = 1.4;
     bmCtx.setLineDash([4, 4]);
     bmCtx.beginPath();
-    bmCtx.moveTo(anchorX, anchorY);
-    bmCtx.lineTo(anchorX, anchorY - stripLen - 12);
+    bmCtx.moveTo(0, 0);
+    bmCtx.lineTo(0, -stripLen - 12);
     bmCtx.stroke();
     bmCtx.setLineDash([]);
     bmCtx.restore();
 
-    // Sample points along circular arc of angle bendRad (with manual bend preview subtly added? Keep lab pure thermal!)
+    // Sample points along circular arc of angle bendRad (in clamp-local coordinates)
     const segs = 28;
     const ptsA = [];
     const ptsB = [];
@@ -2367,15 +2453,15 @@
       const s = u * stripLen;
       let cx, cy, nx, ny;
       if (Math.abs(bendRad) < 0.008) {
-        cx = anchorX;
-        cy = anchorY - s;
+        cx = 0;
+        cy = -s;
         nx = -1;
         ny = 0;
       } else {
         const R = stripLen / bendRad; // signed radius of curvature
         const theta = bendRad * u;
-        cx = anchorX + R * (1 - Math.cos(theta));
-        cy = anchorY - R * Math.sin(theta);
+        cx = R * (1 - Math.cos(theta));
+        cy = -R * Math.sin(theta);
         nx = -Math.cos(theta);
         ny = Math.sin(theta);
       }
@@ -2385,7 +2471,6 @@
     }
 
     // Draw Layer A (left side of straight strip)
-    bmCtx.save();
     bmCtx.lineCap = "butt";
     bmCtx.lineJoin = "round";
     bmCtx.strokeStyle = pair.aColor;
@@ -2401,7 +2486,7 @@
     ptsB.forEach((p, idx) => (idx === 0 ? bmCtx.moveTo(p.x, p.y) : bmCtx.lineTo(p.x, p.y)));
     bmCtx.stroke();
 
-    // Bonded weld seam with small rivet dots
+    // Bonded weld seam
     bmCtx.strokeStyle = "rgba(23, 48, 66, 0.55)";
     bmCtx.lineWidth = 1.4;
     bmCtx.beginPath();
@@ -2422,7 +2507,24 @@
       bmCtx.fill();
     }
 
+    // Bending direction arrow from straight line to bent tip
+    const tip = ptsMid[segs];
+    if (Math.abs(bendDeg) >= 3) {
+      bmCtx.strokeStyle = "#e75c54";
+      bmCtx.fillStyle = "#e75c54";
+      bmCtx.lineWidth = 2;
+      bmCtx.beginPath();
+      bmCtx.moveTo(0, -stripLen * 0.72);
+      bmCtx.quadraticCurveTo(tip.x * 0.5, -stripLen * 0.92, tip.x, tip.y);
+      bmCtx.stroke();
+      bmCtx.beginPath();
+      bmCtx.arc(tip.x, tip.y, 3.5, 0, Math.PI * 2);
+      bmCtx.fill();
+    }
+    bmCtx.restore();
+
     // Metal side legend labels at top corners
+    bmCtx.save();
     bmCtx.font = "800 10px ui-sans-serif, system-ui, sans-serif";
     bmCtx.textBaseline = "middle";
     bmCtx.textAlign = "left";
@@ -2440,26 +2542,6 @@
     bmCtx.strokeRect(10, 27, 10, 10);
     bmCtx.fillStyle = "#173042";
     bmCtx.fillText(`${pair.bName} (α=${pair.bAlpha})`, 24, 32);
-
-    // Bending direction arrow from straight line to bent tip
-    const tip = ptsMid[segs];
-    if (Math.abs(bendDeg) >= 3) {
-      bmCtx.strokeStyle = "#e75c54";
-      bmCtx.fillStyle = "#e75c54";
-      bmCtx.lineWidth = 2;
-      bmCtx.beginPath();
-      bmCtx.moveTo(anchorX, anchorY - stripLen * 0.72);
-      bmCtx.quadraticCurveTo(
-        (anchorX + tip.x) * 0.5,
-        anchorY - stripLen * 0.92,
-        tip.x,
-        tip.y
-      );
-      bmCtx.stroke();
-      bmCtx.beginPath();
-      bmCtx.arc(tip.x, tip.y, 3.5, 0, Math.PI * 2);
-      bmCtx.fill();
-    }
 
     // Live temperature stamp top-right
     bmCtx.textAlign = "right";
@@ -2632,10 +2714,24 @@
     syncClutchBtn();
   }
 
+  function setStripMountAngle(deg) {
+    stripMountAngleDeg = clamp(deg, -60, 60);
+    if (stripAngleSlider) stripAngleSlider.value = String(Math.round(stripMountAngleDeg));
+    if (stripAngleVal) stripAngleVal.textContent = `${Math.round(stripMountAngleDeg)}°`;
+  }
+
+  function setStripFreeLen(pct) {
+    stripFreeLenPct = clamp(pct, 40, 100);
+    if (stripLenSlider) stripLenSlider.value = String(Math.round(stripFreeLenPct));
+    if (stripLenVal) stripLenVal.textContent = `${Math.round(stripFreeLenPct)}%`;
+  }
+
   function resetSystem() {
     const cfg = DIFFICULTIES[difficulty];
     setWindSpeed(cfg.baseWind);
     setHeatTemp(35);
+    setStripMountAngle(0);
+    setStripFreeLen(100);
     gearClutch = 1.0;
     syncClutchBtn();
     valveAmount = 1.0;
@@ -2711,6 +2807,45 @@
   window.addEventListener("blur", stopThermalHold);
   for (const btn of metalBtns) {
     btn.addEventListener("click", () => selectMetalPair(btn.dataset.pair));
+  }
+  if (stripAngleSlider) {
+    stripAngleSlider.addEventListener("input", () => setStripMountAngle(parseFloat(stripAngleSlider.value)));
+  }
+  if (stripLenSlider) {
+    stripLenSlider.addEventListener("input", () => setStripFreeLen(parseFloat(stripLenSlider.value)));
+  }
+
+  // Direct drag positioning on the Bimetallic Lab canvas (X = mount angle, Y = free length!)
+  if (bimetalCanvas) {
+    let bmDragging = false;
+    let bmStartX = 0;
+    let bmStartY = 0;
+    let bmStartAngle = 0;
+    let bmStartLen = 100;
+    bimetalCanvas.addEventListener("pointerdown", (e) => {
+      bmDragging = true;
+      bmStartX = e.clientX;
+      bmStartY = e.clientY;
+      bmStartAngle = stripMountAngleDeg;
+      bmStartLen = stripFreeLenPct;
+      if (bimetalCanvas.setPointerCapture) {
+        try { bimetalCanvas.setPointerCapture(e.pointerId); } catch {}
+      }
+      e.preventDefault();
+    });
+    bimetalCanvas.addEventListener("pointermove", (e) => {
+      if (!bmDragging) return;
+      setStripMountAngle(bmStartAngle + (e.clientX - bmStartX) * 0.65);
+      setStripFreeLen(bmStartLen - (e.clientY - bmStartY) * 0.45);
+    });
+    const stopBmDrag = (e) => {
+      bmDragging = false;
+      if (e && bimetalCanvas.releasePointerCapture) {
+        try { bimetalCanvas.releasePointerCapture(e.pointerId); } catch {}
+      }
+    };
+    bimetalCanvas.addEventListener("pointerup", stopBmDrag);
+    bimetalCanvas.addEventListener("pointercancel", stopBmDrag);
   }
 
   btnGust.addEventListener("click", () => {
