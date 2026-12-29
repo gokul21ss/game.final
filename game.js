@@ -288,6 +288,12 @@
   let lowerSlosh = 0;
   let lowerSloshVel = 0;
 
+  // Periodic 10-second rising tide that submerges the lower control levers
+  const TIDE_PERIOD = 10.0;
+  let tideTimer = 0;
+  let tideSurfaceY = STAGE_H + 30; // starts below the console
+  let leversSubmerged = false;
+
   // Power metrics
   let powerWindW = 0;
   let powerStripsW = 0;
@@ -1113,6 +1119,23 @@
     upperSlosh += upperSloshVel * dt;
     lowerSloshVel += (-lowerSlosh * 14 - lowerSloshVel * 2.6) * dt;
     lowerSlosh += lowerSloshVel * dt;
+
+    // 10-second periodic rising water tide that submerges the lower control levers
+    tideTimer = (tideTimer + dt) % TIDE_PERIOD;
+    let tideNorm = 0; // 0 = dry, 1 = full flood over console
+    if (tideTimer >= 6.0 && tideTimer < 7.8) {
+      tideNorm = (tideTimer - 6.0) / 1.8;
+    } else if (tideTimer >= 7.8 && tideTimer < 9.2) {
+      tideNorm = 1.0;
+    } else if (tideTimer >= 9.2) {
+      tideNorm = 1.0 - (tideTimer - 9.2) / 0.8;
+    }
+    tideSurfaceY = (STAGE_H + 24) - tideNorm * (STAGE_H + 24 - 594);
+    leversSubmerged = tideSurfaceY <= 650;
+    if (leversSubmerged && activeLever) {
+      activeLever = null;
+      canvas.classList.remove("grabbing");
+    }
 
     // Clouds & wind streaks
     const windVel = (18 + windSpeed * 18) * windDir;
@@ -3208,6 +3231,55 @@
     ctx.restore();
   }
 
+  function drawTideFlood() {
+    if (tideSurfaceY >= STAGE_H + 16) return;
+
+    ctx.save();
+    const grad = ctx.createLinearGradient(0, tideSurfaceY, 0, STAGE_H + 40);
+    grad.addColorStop(0, "rgba(38, 198, 218, 0.56)");
+    grad.addColorStop(0.45, "rgba(14, 154, 167, 0.72)");
+    grad.addColorStop(1, "rgba(9, 98, 112, 0.84)");
+    ctx.fillStyle = grad;
+
+    ctx.beginPath();
+    ctx.moveTo(-400, STAGE_H + 80);
+    for (let x = -400; x <= STAGE_W + 400; x += 28) {
+      const wave = Math.sin(elapsed * 4.5 + x * 0.03) * 4.5;
+      ctx.lineTo(x, tideSurfaceY + wave);
+    }
+    ctx.lineTo(STAGE_W + 400, STAGE_H + 80);
+    ctx.closePath();
+    ctx.fill();
+
+    // Bright water surface foam line
+    ctx.strokeStyle = "rgba(230, 252, 255, 0.85)";
+    ctx.lineWidth = 3;
+    ctx.beginPath();
+    for (let x = -400; x <= STAGE_W + 400; x += 28) {
+      const wave = Math.sin(elapsed * 4.5 + x * 0.03) * 4.5;
+      if (x === -400) ctx.moveTo(x, tideSurfaceY + wave);
+      else ctx.lineTo(x, tideSurfaceY + wave);
+    }
+    ctx.stroke();
+
+    // Status pill when levers are submerged
+    if (leversSubmerged) {
+      ctx.fillStyle = "rgba(13, 62, 74, 0.88)";
+      ctx.strokeStyle = "#7ce8f5";
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.roundRect(STAGE_W * 0.5 - 120, tideSurfaceY - 34, 240, 26, 999);
+      ctx.fill();
+      ctx.stroke();
+      ctx.fillStyle = "#e6fbff";
+      ctx.font = "900 11px ui-monospace, Consolas, monospace";
+      ctx.textAlign = "center";
+      ctx.textBaseline = "middle";
+      ctx.fillText("HIGH TIDE • LEVERS SUBMERGED", STAGE_W * 0.5, tideSurfaceY - 21);
+    }
+    ctx.restore();
+  }
+
   function render() {
     drawSkyAndBackdrop();
 
@@ -3227,6 +3299,7 @@
     drawTank(LOWER_TANK, lowerLevel, lowerSlosh, lowerBubbles, "BASIN");
     drawSpillwayAndTurbine();
     drawControlConsole();
+    drawTideFlood();
     drawEnergyFlowOverlay();
     drawEducationalLabels();
 
@@ -3351,6 +3424,9 @@
     weatherTargetMul = 1.0;
     weatherCurrentMul = 1.0;
     crankStalled = false;
+    tideTimer = 0;
+    tideSurfaceY = STAGE_H + 30;
+    leversSubmerged = false;
     btnDir.textContent = `Mode: ${WIND_MODES[windMode]}`;
   }
 
@@ -3522,7 +3598,7 @@
     if (menuOpen) return;
     const pt = screenToStage(e.clientX, e.clientY);
     const lv = findLeverAt(pt.x, pt.y);
-    if (lv) {
+    if (lv && !leversSubmerged) {
       activeLever = lv.id;
       pointerMovedDuringDrag = true;
       updateLeverFromPoint(lv, pt.x);
@@ -3573,8 +3649,8 @@
       return;
     }
     const lv = findLeverAt(pt.x, pt.y);
-    hoveredLever = lv ? lv.id : null;
-    if (lv) {
+    hoveredLever = lv && !leversSubmerged ? lv.id : null;
+    if (lv && !leversSubmerged) {
       hoveredPart = null;
       canvas.classList.add("grabbable");
       canvas.classList.remove("clickable");
