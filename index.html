@@ -1,0 +1,163 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>Solar Drift — Arcade Space Shooter</title>
+  <link rel="stylesheet" href="style.css" />
+</head>
+<body>
+  <div id="game-shell">
+    <canvas id="game-canvas" aria-label="Solar Drift game canvas"></canvas>
+
+    <!-- In-game HUD -->
+    <header id="hud" class="hud hidden" aria-live="polite">
+      <div class="hud-group hud-left">
+        <div class="stat-card">
+          <span class="stat-label">SCORE</span>
+          <span id="score-value" class="stat-value">0</span>
+        </div>
+        <div class="stat-card subtle">
+          <span class="stat-label">BEST</span>
+          <span id="best-value" class="stat-value">0</span>
+        </div>
+        <div id="combo-badge" class="combo-badge hidden">
+          <span id="combo-text">x1</span>
+          <div class="combo-track">
+            <div id="combo-fill" class="combo-fill"></div>
+          </div>
+        </div>
+      </div>
+
+      <div class="hud-group hud-center">
+        <div class="wave-pill">
+          <span class="wave-label">WAVE</span>
+          <span id="wave-value" class="wave-value">1</span>
+        </div>
+      </div>
+
+      <div class="hud-group hud-right">
+        <div class="lives-wrap" aria-label="Shield integrity">
+          <span class="stat-label">HULL</span>
+          <div id="lives-pips" class="lives-pips"></div>
+        </div>
+        <button id="btn-autofire" class="icon-btn" type="button" title="Toggle Auto-Fire (F)" aria-label="Toggle Auto-Fire" aria-pressed="false">
+          <span class="btn-tag">AUTO</span>
+        </button>
+        <button id="btn-mute" class="icon-btn" type="button" title="Toggle Sound (M)" aria-label="Toggle Sound" aria-pressed="false">
+          <svg id="icon-sound-on" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"></polygon>
+            <path d="M15.54 8.46a5 5 0 0 1 0 7.07"></path>
+            <path d="M19.07 4.93a10 10 0 0 1 0 14.14"></path>
+          </svg>
+          <svg id="icon-sound-off" class="hidden" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"></polygon>
+            <line x1="23" y1="9" x2="17" y2="15"></line>
+            <line x1="17" y1="9" x2="23" y2="15"></line>
+          </svg>
+        </button>
+        <button id="btn-pause" class="icon-btn" type="button" title="Pause (P / Esc)" aria-label="Pause Game">
+          <svg viewBox="0 0 24 24" width="18" height="18" fill="currentColor" aria-hidden="true">
+            <rect x="6" y="4" width="4" height="16" rx="1"></rect>
+            <rect x="14" y="4" width="4" height="16" rx="1"></rect>
+          </svg>
+        </button>
+      </div>
+    </header>
+
+    <!-- Bottom status strip: dash + active powerups -->
+    <div id="hud-bottom" class="hud-bottom hidden">
+      <div class="dash-meter">
+        <span class="dash-label">DASH</span>
+        <div class="dash-track">
+          <div id="dash-fill" class="dash-fill"></div>
+        </div>
+        <span class="dash-key">SHIFT</span>
+      </div>
+      <div id="powerup-strip" class="powerup-strip"></div>
+    </div>
+
+    <!-- Wave banner -->
+    <div id="wave-banner" class="wave-banner hidden" aria-hidden="true">
+      <span id="wave-banner-title">WAVE 1</span>
+      <span id="wave-banner-sub" class="wave-banner-sub">HOSTILES INBOUND</span>
+    </div>
+
+    <!-- Start Overlay -->
+    <section id="overlay-start" class="overlay">
+      <div class="panel">
+        <div class="eyebrow">ARCADE VECTOR SHOOTER</div>
+        <h1 class="title">SOLAR <span>DRIFT</span></h1>
+        <p class="subtitle">
+          Weave through hostile formations, chain rapid kills for up to 8&times; combo, and phase-dash past incoming lancers.
+        </p>
+
+        <div class="controls-grid">
+          <div class="control-chip"><kbd>WASD</kbd> / <kbd>&larr;&uarr;&darr;&rarr;</kbd><span>Pilot</span></div>
+          <div class="control-chip"><kbd>Mouse</kbd> / <kbd>Space</kbd><span>Aim &amp; Fire</span></div>
+          <div class="control-chip"><kbd>Shift</kbd> / <kbd>RMB</kbd><span>Phase Dash</span></div>
+          <div class="control-chip"><kbd>F</kbd><span>Auto-Fire</span></div>
+        </div>
+
+        <div class="panel-actions">
+          <button id="btn-start" class="primary-btn" type="button">PLAY</button>
+        </div>
+
+        <div id="start-best" class="start-best">BEST SCORE: <strong id="start-best-value">0</strong></div>
+      </div>
+    </section>
+
+    <!-- Pause Overlay -->
+    <section id="overlay-pause" class="overlay hidden">
+      <div class="panel panel-compact">
+        <div class="eyebrow">SYSTEM STANDBY</div>
+        <h2 class="title-sm">PAUSED</h2>
+        <div class="panel-actions stack">
+          <button id="btn-resume" class="primary-btn" type="button">RESUME</button>
+          <button id="btn-restart-pause" class="secondary-btn" type="button">RESTART</button>
+        </div>
+        <p class="hint">Press <kbd>P</kbd> or <kbd>Esc</kbd> to resume</p>
+      </div>
+    </section>
+
+    <!-- Game Over Overlay -->
+    <section id="overlay-gameover" class="overlay hidden">
+      <div class="panel">
+        <div class="eyebrow">SIGNAL LOST</div>
+        <h2 class="title-sm">GAME OVER</h2>
+        <div id="new-best-pill" class="new-best-pill hidden">NEW HIGH SCORE</div>
+
+        <div class="summary-grid">
+          <div class="summary-item">
+            <span class="summary-label">SCORE</span>
+            <span id="final-score" class="summary-value accent">0</span>
+          </div>
+          <div class="summary-item">
+            <span class="summary-label">BEST</span>
+            <span id="final-best" class="summary-value">0</span>
+          </div>
+          <div class="summary-item">
+            <span class="summary-label">WAVE</span>
+            <span id="final-wave" class="summary-value">1</span>
+          </div>
+          <div class="summary-item">
+            <span class="summary-label">DEFEATED</span>
+            <span id="final-kills" class="summary-value">0</span>
+          </div>
+          <div class="summary-item">
+            <span class="summary-label">MAX COMBO</span>
+            <span id="final-combo" class="summary-value">x1</span>
+          </div>
+        </div>
+
+        <div class="panel-actions">
+          <button id="btn-restart" class="primary-btn" type="button">PLAY AGAIN</button>
+        </div>
+        <p class="hint">Press <kbd>Enter</kbd> or <kbd>Space</kbd> to relaunch</p>
+      </div>
+    </section>
+  </div>
+
+  <script src="game.js" defer></script>
+</body>
+</html>
