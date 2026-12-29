@@ -27,6 +27,10 @@
       </div>
 
       <div class="telemetry-strip" aria-live="polite">
+        <button id="btn-menu" class="difficulty-badge medium" type="button" title="Open title, instructions & difficulty">
+          <span class="metric-label">DIFFICULTY</span>
+          <span id="metric-diff" class="metric-val">Medium</span>
+        </button>
         <div class="metric-chip sky">
           <span class="metric-label">WIND</span>
           <span id="metric-wind" class="metric-val">8.5 m/s</span>
@@ -99,6 +103,83 @@
         </div>
       </div>
       <div id="insp-fact" class="insp-fact"></div>
+    </section>
+
+    <!-- Start Overlay: Title, Instructions, Difficulty & Play Button -->
+    <section id="start-overlay" class="start-overlay" role="dialog" aria-modal="true" aria-labelledby="start-title">
+      <div class="start-card">
+        <div class="start-eyebrow">INTERACTIVE WIND &amp; HYDRO LAB</div>
+        <h2 id="start-title" class="start-title">Aero<span>Flow</span></h2>
+        <p class="start-subtitle">
+          Harness coastal winds across flexing metallic strips, interlocking gears, and glass water tanks to light the hydro beacon.
+        </p>
+
+        <!-- Instructions -->
+        <div class="start-section-label">HOW TO PLAY</div>
+        <div class="instructions-grid">
+          <div class="instr-item">
+            <span class="instr-badge sky">1</span>
+            <div>
+              <strong>Drive the Wind</strong>
+              <span>Slide Wind Speed or press <kbd>G</kbd> for a Gust Burst.</span>
+            </div>
+          </div>
+          <div class="instr-item">
+            <span class="instr-badge amber">2</span>
+            <div>
+              <strong>Store &amp; Release Water</strong>
+              <span>Press <kbd>V</kbd> to close the Spillway and build water head, then open for a power surge.</span>
+            </div>
+          </div>
+          <div class="instr-item">
+            <span class="instr-badge aqua">3</span>
+            <div>
+              <strong>Inspect &amp; Learn</strong>
+              <span>Click any sculpture part to view its formula, live RPM, torque, and fun science facts.</span>
+            </div>
+          </div>
+          <div class="instr-item">
+            <span class="instr-badge emerald">4</span>
+            <div>
+              <strong>Use Lab Overlays</strong>
+              <span>Toggle <kbd>E</kbd> Energy Flow, <kbd>L</kbd> Labels, <kbd>D</kbd> Wind Mode, <kbd>M</kbd> Sound, or <kbd>Space</kbd> Pause.</span>
+            </div>
+          </div>
+        </div>
+
+        <!-- Difficulty Selection & Info -->
+        <div class="start-section-label">SELECT DIFFICULTY</div>
+        <div class="difficulty-grid" role="radiogroup" aria-label="Difficulty level">
+          <button class="diff-card" type="button" data-diff="easy" role="radio" aria-checked="false">
+            <div class="diff-top">
+              <span class="diff-name">Easy</span>
+              <span class="diff-tag easy">BREEZE LAB</span>
+            </div>
+            <p class="diff-info">Gentle steady winds, +25% pump efficiency, and slow tank drain. Ideal for relaxed learning.</p>
+          </button>
+          <button class="diff-card selected" type="button" data-diff="medium" role="radio" aria-checked="true">
+            <div class="diff-top">
+              <span class="diff-name">Medium</span>
+              <span class="diff-tag medium">ENGINEER</span>
+            </div>
+            <p class="diff-info">Natural coastal breeze shifts with balanced 1.0&times; gear torque, pump flow, and spillway drain.</p>
+          </button>
+          <button class="diff-card" type="button" data-diff="hard" role="radio" aria-checked="false">
+            <div class="diff-top">
+              <span class="diff-name">Hard</span>
+              <span class="diff-tag hard">STORM SURGE</span>
+            </div>
+            <p class="diff-info">Shifting gusts, faster spillway drain (+35%), and 0.85&times; pump efficiency for a balancing challenge.</p>
+          </button>
+        </div>
+        <div id="diff-goal-line" class="diff-goal-line">
+          Goal: Balance wind &amp; spillway flow to sustain <strong>100+ W</strong> output power.
+        </div>
+
+        <div class="start-actions">
+          <button id="btn-play-start" class="play-btn" type="button">PLAY</button>
+        </div>
+      </div>
     </section>
 
     <!-- Bottom Interactive Controls Dock -->

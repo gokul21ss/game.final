@@ -7,6 +7,8 @@
   // UI refs
   const windSlider = document.getElementById("wind-slider");
   const windLabelVal = document.getElementById("wind-label-val");
+  const btnMenu = document.getElementById("btn-menu");
+  const metricDiff = document.getElementById("metric-diff");
   const metricWind = document.getElementById("metric-wind");
   const metricRpm = document.getElementById("metric-rpm");
   const metricLevel = document.getElementById("metric-level");
@@ -47,6 +49,11 @@
   const inspFact = document.getElementById("insp-fact");
   const btnCloseInsp = document.getElementById("btn-close-insp");
 
+  const startOverlay = document.getElementById("start-overlay");
+  const btnPlayStart = document.getElementById("btn-play-start");
+  const diffGoalLine = document.getElementById("diff-goal-line");
+  const diffCards = Array.from(document.querySelectorAll(".diff-card"));
+
   // Logical stage size (keeps full sculpture harmoniously framed on any screen)
   const STAGE_W = 1280;
   const STAGE_H = 720;
@@ -60,6 +67,7 @@
   let stageY = 0;
 
   // Simulation state
+  let menuOpen = true;
   let paused = false;
   let showFlow = true;
   let showLabels = true;
@@ -67,6 +75,35 @@
   let muted = true; // Starts muted cleanly; user clicks speaker to hear wind/chimes/water
   let windMode = 0; // 0: Auto, 1: L->R, 2: R->L
   const WIND_MODES = ["Auto", "L → R", "R → L"];
+
+  // Difficulty settings
+  const DIFFICULTIES = {
+    easy: {
+      name: "Easy",
+      pumpMul: 1.25,
+      drainMul: 0.72,
+      gustAmp: 0.8,
+      baseWind: 9.5,
+      goalHtml: "Goal: Explore energy conversion smoothly and aim for <strong>80+ W</strong> steady output.",
+    },
+    medium: {
+      name: "Medium",
+      pumpMul: 1.0,
+      drainMul: 1.0,
+      gustAmp: 1.4,
+      baseWind: 8.5,
+      goalHtml: "Goal: Balance wind &amp; spillway flow to sustain <strong>100+ W</strong> output power.",
+    },
+    hard: {
+      name: "Hard",
+      pumpMul: 0.85,
+      drainMul: 1.35,
+      gustAmp: 2.8,
+      baseWind: 10.5,
+      goalHtml: "Goal: Tame storm gusts, keep the tank above 25%, and hit <strong>140+ W</strong> output!",
+    },
+  };
+  let difficulty = "medium";
 
   let baseWindSpeed = 8.5; // m/s slider value
   let gustBoost = 0;
@@ -460,10 +497,11 @@
     }
 
     // Wind calculation
+    const diffCfg = DIFFICULTIES[difficulty];
     if (windMode === 0) {
-      const wave = Math.sin(elapsed * 0.65) * 1.4 + Math.sin(elapsed * 1.35) * 0.7;
+      const wave = Math.sin(elapsed * 0.65) * diffCfg.gustAmp + Math.sin(elapsed * 1.35) * (diffCfg.gustAmp * 0.5);
       windSpeed = clamp(baseWindSpeed + wave + gustBoost, 0, 24);
-      windDir = 1;
+      windDir = difficulty === "hard" && Math.sin(elapsed * 0.24) < -0.55 ? -1 : 1;
     } else if (windMode === 1) {
       windSpeed = clamp(baseWindSpeed + gustBoost, 0, 24);
       windDir = 1;
@@ -488,8 +526,8 @@
     flowPhase += dt * (0.65 + (windSpeed / 20) * 1.8);
 
     // Pump flow driven by gear speed (rectified via one-way check valves)
-    const pumpRate = Math.abs(gearOmega) * 0.032; // tank fill fraction / sec
-    pumpFlowLpm = Math.abs(gearOmega) * 16.5;
+    const pumpRate = Math.abs(gearOmega) * 0.032 * diffCfg.pumpMul; // tank fill fraction / sec
+    pumpFlowLpm = Math.abs(gearOmega) * 16.5 * diffCfg.pumpMul;
 
     const canPump = lowerLevel > 0.16 && upperLevel < 0.96 && pumpRate > 0.001;
     const actualPump = canPump ? Math.min(pumpRate * dt, 0.96 - upperLevel, lowerLevel - 0.16) : 0;
@@ -504,7 +542,7 @@
     let cascadeRate = 0;
     if (valveOpen && upperLevel > spillwayThreshold) {
       const headFactor = (upperLevel - spillwayThreshold) / (1 - spillwayThreshold);
-      cascadeRate = (0.015 + headFactor * 0.095);
+      cascadeRate = (0.015 + headFactor * 0.095) * diffCfg.drainMul;
     }
     const actualDrain = Math.min(cascadeRate * dt, Math.max(0, upperLevel - spillwayThreshold));
     if (actualDrain > 0) {
@@ -1571,6 +1609,49 @@
   }
 
   // ===== CONTROLS & EVENTS =====
+  function selectDifficulty(key) {
+    if (!DIFFICULTIES[key]) return;
+    difficulty = key;
+    const cfg = DIFFICULTIES[key];
+    metricDiff.textContent = cfg.name;
+    btnMenu.classList.remove("easy", "medium", "hard");
+    btnMenu.classList.add(key);
+    diffGoalLine.innerHTML = cfg.goalHtml;
+    for (const card of diffCards) {
+      const isSelected = card.dataset.diff === key;
+      card.classList.toggle("selected", isSelected);
+      card.setAttribute("aria-checked", String(isSelected));
+    }
+  }
+
+  function startSimulation() {
+    const cfg = DIFFICULTIES[difficulty];
+    baseWindSpeed = cfg.baseWind;
+    windSlider.value = String(cfg.baseWind);
+    windLabelVal.textContent = `${cfg.baseWind.toFixed(1)} m/s`;
+    menuOpen = false;
+    paused = false;
+    btnPause.setAttribute("aria-pressed", "false");
+    iconPause.classList.remove("hidden");
+    iconPlay.classList.add("hidden");
+    startOverlay.classList.add("hidden");
+    if (!muted) {
+      audio.enable();
+      audio.chime(0.9);
+    }
+  }
+
+  function openMenu() {
+    menuOpen = true;
+    startOverlay.classList.remove("hidden");
+  }
+
+  for (const card of diffCards) {
+    card.addEventListener("click", () => selectDifficulty(card.dataset.diff));
+  }
+  btnPlayStart.addEventListener("click", startSimulation);
+  btnMenu.addEventListener("click", openMenu);
+
   function syncToggleBtn(btn, active, label) {
     btn.classList.toggle("active", active);
     btn.setAttribute("aria-pressed", String(active));
@@ -1645,6 +1726,7 @@
   });
 
   canvas.addEventListener("click", (e) => {
+    if (menuOpen) return;
     const pt = screenToStage(e.clientX, e.clientY);
     const hit = findPartAt(pt.x, pt.y);
     if (hit) {
@@ -1661,6 +1743,13 @@
 
   window.addEventListener("keydown", (e) => {
     if (e.target && e.target.tagName === "INPUT") return;
+    if (menuOpen) {
+      if (e.code === "Enter" || e.code === "Space") {
+        e.preventDefault();
+        startSimulation();
+      }
+      return;
+    }
     if (e.code === "Space") {
       e.preventDefault();
       togglePause();
@@ -1685,6 +1774,7 @@
   window.addEventListener("resize", resize);
 
   // Start state
+  selectDifficulty("medium");
   iconSoundOn.classList.add("hidden");
   iconSoundOff.classList.remove("hidden");
   initParticles();
