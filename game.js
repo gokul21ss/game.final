@@ -73,6 +73,13 @@
   const chObj1 = document.getElementById("ch-obj-1");
   const chObj2 = document.getElementById("ch-obj-2");
   const chObj3 = document.getElementById("ch-obj-3");
+  const victoryOverlay = document.getElementById("victory-overlay");
+  const vicLatches = document.getElementById("vic-latches");
+  const vicPower = document.getElementById("vic-power");
+  const vicRpm = document.getElementById("vic-rpm");
+  const vicWater = document.getElementById("vic-water");
+  const btnVicContinue = document.getElementById("btn-vic-continue");
+  const btnVicMenu = document.getElementById("btn-vic-menu");
   const metalBtns = Array.from(document.querySelectorAll(".metal-btn"));
   const btnMute = document.getElementById("btn-mute");
   const btnPause = document.getElementById("btn-pause");
@@ -175,6 +182,23 @@
   let chDone1 = false;
   let chDone2 = false;
   let chDone3 = false;
+  let levelCompleted = false;
+
+  function checkLevelCompletion() {
+    if (levelCompleted || menuOpen || paused) return;
+    const allLatched = LATCHES.every((l) => l.latched);
+    const sculptureRunning = !crankStalled && powerOutW >= 40 && upperLevel >= 0.25;
+    const challengeReady = !challengeActive || (chDone1 && chDone2 && chDone3);
+    if (allLatched && sculptureRunning && challengeReady) {
+      levelCompleted = true;
+      audio.chime(1.35);
+      if (vicLatches) vicLatches.textContent = LATCHES.map((l) => l.id.toUpperCase()).join(" ");
+      if (vicPower) vicPower.textContent = `${powerOutW} W`;
+      if (vicRpm) vicRpm.textContent = `${Math.round(Math.abs((gearOmega * (24 / 16) * 60) / (Math.PI * 2)))} RPM`;
+      if (vicWater) vicWater.textContent = `${Math.round(upperLevel * 100)}%`;
+      if (victoryOverlay) victoryOverlay.classList.remove("hidden");
+    }
+  }
 
   function updateChallenge() {
     if (!challengeActive || !challengeCard) return;
@@ -1363,6 +1387,7 @@
     audio.update(windSpeed, cascadeNorm);
     updateTutorial();
     updateChallenge();
+    checkLevelCompletion();
     updateUI();
   }
 
@@ -3546,6 +3571,8 @@
     tideTimer = 0;
     tideSurfaceY = STAGE_H + 30;
     leversSubmerged = false;
+    levelCompleted = false;
+    if (victoryOverlay) victoryOverlay.classList.add("hidden");
     btnDir.textContent = `Mode: ${WIND_MODES[windMode]}`;
   }
 
@@ -3565,6 +3592,8 @@
     chDone1 = false;
     chDone2 = false;
     chDone3 = false;
+    levelCompleted = false;
+    if (victoryOverlay) victoryOverlay.classList.add("hidden");
     if (challengeCard) challengeCard.classList.toggle("hidden", !challengeActive);
     if (tutorialActive || challengeActive) {
       resetSystem();
@@ -3605,6 +3634,17 @@
   btnClutch.addEventListener("click", cycleClutch);
   btnReset.addEventListener("click", resetSystem);
   if (btnResetLatches) btnResetLatches.addEventListener("click", resetLatches);
+  if (btnVicContinue) {
+    btnVicContinue.addEventListener("click", () => {
+      if (victoryOverlay) victoryOverlay.classList.add("hidden");
+    });
+  }
+  if (btnVicMenu) {
+    btnVicMenu.addEventListener("click", () => {
+      if (victoryOverlay) victoryOverlay.classList.add("hidden");
+      openMenu();
+    });
+  }
   if (btnTutSkip) {
     btnTutSkip.addEventListener("click", () => {
       tutorialActive = false;

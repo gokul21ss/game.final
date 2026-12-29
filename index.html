@@ -345,6 +345,41 @@
       </div>
     </aside>
 
+    <!-- Level Complete Victory Overlay -->
+    <section id="victory-overlay" class="start-overlay hidden" role="dialog" aria-modal="true" aria-labelledby="victory-title">
+      <div class="start-card victory-card">
+        <div class="start-eyebrow victory-eyebrow">SYSTEM OPERATING AT PEAK</div>
+        <h2 id="victory-title" class="start-title">Level <span>Complete!</span></h2>
+        <p id="victory-sub" class="start-subtitle">
+          All required circuit latches activated and the wind-hydro sculpture is generating steady power!
+        </p>
+
+        <div class="victory-stats">
+          <div class="v-stat">
+            <span>LATCHES</span>
+            <strong id="vic-latches">L1 L2 L3</strong>
+          </div>
+          <div class="v-stat">
+            <span>OUTPUT</span>
+            <strong id="vic-power">120 W</strong>
+          </div>
+          <div class="v-stat">
+            <span>CRANK</span>
+            <strong id="vic-rpm">24 RPM</strong>
+          </div>
+          <div class="v-stat">
+            <span>WATER</span>
+            <strong id="vic-water">55%</strong>
+          </div>
+        </div>
+
+        <div class="victory-actions">
+          <button id="btn-vic-continue" class="pill-btn" type="button">Keep Exploring</button>
+          <button id="btn-vic-menu" class="play-btn" type="button">NEXT LEVEL</button>
+        </div>
+      </div>
+    </section>
+
     <!-- Bottom Interactive Controls Dock -->
     <footer class="controls-dock">
       <div class="slider-group">

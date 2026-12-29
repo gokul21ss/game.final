@@ -1209,6 +1209,55 @@ kbd {
   background: #19a974;
   box-shadow: 0 0 8px #19a974;
 }
+
+/* Level Complete Victory Card */
+.victory-card {
+  width: min(460px, 100%);
+}
+
+.victory-eyebrow {
+  background: #dcf8ec;
+  color: #127c55;
+}
+
+.victory-stats {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 8px;
+  margin: 14px 0 18px;
+}
+
+.v-stat {
+  padding: 9px 6px;
+  border-radius: 12px;
+  background: #f3f8fc;
+  border: 1px solid rgba(23, 48, 66, 0.1);
+}
+
+.v-stat span {
+  display: block;
+  font-size: 9px;
+  font-weight: 800;
+  letter-spacing: 0.08em;
+  color: var(--ink-soft);
+}
+
+.v-stat strong {
+  display: block;
+  margin-top: 3px;
+  font-family: var(--font-mono);
+  font-size: 13px;
+  font-weight: 900;
+  color: var(--ink);
+}
+
+.victory-actions {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+  flex-wrap: wrap;
+}
 .controls-dock {
   position: absolute;
   bottom: 14px;
