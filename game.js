@@ -254,14 +254,20 @@
   let elapsed = 0;
   let lastTime = 0;
 
-  // Mechanical kinematics
+  // Mechanical kinematics & true flywheel rotational momentum (τ = I·α)
   let rotorAngle = 0;
   let mainGearAngle = 0;
   let beltPhase = 0;
   let flowPhase = 0;
   let turbineAngle = 0;
   let turbineOmega = 0;
-  let gearOmega = 0; // rad/s of main 24T gear
+  let gearOmega = 0; // rad/s of main 24T gear (now driven by flywheel inertia!)
+  let crankMomentum = 0; // angular momentum L = I·ω (kg·m²/s)
+  let crankKE = 0; // rotational kinetic energy ½·I·ω² (J)
+  let crankTrend = "STEADY"; // "GAINING" | "LOSING" | "STEADY"
+  let prevGearSpeed = 0;
+  const CRANK_INERTIA = 3.6; // weighted brass flywheel moment of inertia (I)
+  const crankTrail = []; // recent crank handle angles for speed trail arc
   let anemometerAngle = 0;
   let sunburstAngle = 0;
   let escapementAngle = 0;
@@ -445,14 +451,14 @@
       stage: "STAGE 3 • CRANK & PISTON PUMP",
       badgeBg: "#def7f6",
       badgeColor: "#0b7c87",
-      title: "Reciprocating Piston Pump",
-      desc: "An eccentric crank pin on the steel flywheel converts smooth circular rotation into straight up-and-down piston strokes. One-way valves draw water up and push it into the upper tank.",
-      formula: "Flow ≈ Stroke Vol × Strokes/min",
-      stat1Label: "PUMP FLOW",
-      stat1Fn: () => `${pumpFlowLpm.toFixed(1)} L/min`,
-      stat2Label: "VALVE STATE",
-      stat2Fn: () => (pumpFlowLpm > 0.5 ? "Lifting ↑" : "Standby"),
-      fact: "Fun fact: Even if the wind reverses direction, one-way check valves keep pumping water upward in the exact same loop!",
+      title: "Momentum Crank & Pump",
+      desc: "A weighted flywheel crank gains angular momentum during strong wind and coasts on inertia when wind fades! Its eccentric pin converts circular spin into vertical piston strokes.",
+      formula: "τ = I · α  |  E_rot = ½ · I · ω²",
+      stat1Label: "MOMENTUM / KE",
+      stat1Fn: () => `${Math.abs(crankMomentum).toFixed(1)} kg·m²/s | ${Math.round(crankKE)} J`,
+      stat2Label: "TREND / FLOW",
+      stat2Fn: () => `${crankTrend} • ${pumpFlowLpm.toFixed(1)} L/m`,
+      fact: "Fun fact: A heavy flywheel smooths out gusty winds so the pump keeps lifting water steadily even between gusts!",
     },
     upperTank: {
       stage: "STAGE 4 • GRAVITATIONAL STORAGE",
@@ -868,9 +874,38 @@
     powerStripsW = powerWindW * (0.56 + heatNorm * 0.1) + Math.abs(manualBend) * 18;
     powerGearsW = powerStripsW * 0.84;
 
-    // Target gear angular speed from wind & clutch ratio
-    const targetGearOmega = (windSpeed / 20) * 3.1 * windDir * gearClutch;
-    gearOmega += (targetGearOmega - gearOmega) * Math.min(1, dt * 2.4);
+    // True flywheel & crank rotational momentum physics (τ_net = I · α)
+    // Wind torque scales smoothly with wind speed squared; clutch multiplies leverage
+    const windTorque =
+      (Math.pow(windSpeed / 12, 1.85) * 6.4 * windDir * gearClutch) +
+      manualBend * 1.4;
+    // Viscous aerodynamic drag + bearing friction + subtle piston pumping load
+    const viscousDrag = 1.65 * gearOmega;
+    const bearingFriction = Math.abs(gearOmega) > 0.04 ? Math.sign(gearOmega) * 0.42 : 0;
+    const pumpLoad = (upperLevel < 0.96 && lowerLevel > 0.16 && Math.abs(gearOmega) > 0.04)
+      ? Math.sign(gearOmega) * (0.28 + upperLevel * 0.35)
+      : 0;
+    const netTorque = windTorque - viscousDrag - bearingFriction - pumpLoad;
+    const alpha = netTorque / CRANK_INERTIA;
+
+    gearOmega += alpha * dt;
+    // Prevent micro-jitter near zero when wind is calm
+    if (windSpeed < 0.3 && Math.abs(manualBend) < 0.05 && Math.abs(gearOmega) < 0.03) {
+      gearOmega = 0;
+    }
+    gearOmega = clamp(gearOmega, -6.2, 6.2);
+
+    // Compute crank momentum L = I·ω (using the 16T crank flywheel ratio 24/16 = 1.5)
+    const crankOmega = -gearOmega * (24 / 16);
+    crankMomentum = CRANK_INERTIA * crankOmega;
+    crankKE = 0.5 * CRANK_INERTIA * crankOmega * crankOmega;
+
+    const absSpeed = Math.abs(gearOmega);
+    const speedDelta = absSpeed - prevGearSpeed;
+    if (speedDelta > 0.0025) crankTrend = "GAINING";
+    else if (speedDelta < -0.0025) crankTrend = "LOSING";
+    else crankTrend = "STEADY";
+    prevGearSpeed = absSpeed;
 
     rotorAngle += (windSpeed / 20) * 5.1 * windDir * dt;
     anemometerAngle += (windSpeed / 20) * 7.8 * windDir * dt;
@@ -879,6 +914,10 @@
     escapementAngle = Math.sin(mainGearAngle * 2) * 0.42;
     beltPhase += gearOmega * 42 * dt;
     flowPhase += dt * (0.65 + (windSpeed / 20) * 1.8);
+
+    // Record recent crank handle angles for speed/momentum motion trail arc
+    crankTrail.push({ angle: mainGearAngle * GEARS[3].ratio, speed: Math.abs(crankOmega) });
+    if (crankTrail.length > 14) crankTrail.shift();
 
     // Pump flow driven by gear speed (rectified via one-way check valves)
     const pumpRate = Math.abs(gearOmega) * 0.032 * diffCfg.pumpMul; // tank fill fraction / sec
@@ -1831,12 +1870,59 @@
       drawGear(g, mainGearAngle * g.ratio);
     }
 
-    // Eccentric crank pin on Steel Gear 4 driving the Piston Pump
+    // Weighted Flywheel Crank on Steel Gear 4 driving the Piston Pump
     const g4 = GEARS[3];
     const g4Angle = mainGearAngle * g4.ratio;
     const pinX = g4.x + Math.cos(g4Angle) * CRANK_RADIUS;
     const pinY = g4.y + Math.sin(g4Angle) * CRANK_RADIUS;
     const pistonY = 368 + Math.sin(g4Angle) * CRANK_RADIUS;
+
+    // Glowing flywheel momentum motion-trail arc behind crank handle
+    const momRatio = clamp(Math.abs(crankMomentum) / 22, 0, 1);
+    if (crankTrail.length > 2 && momRatio > 0.04) {
+      ctx.save();
+      ctx.lineCap = "round";
+      for (let i = 1; i < crankTrail.length; i++) {
+        const prev = crankTrail[i - 1];
+        const curr = crankTrail[i];
+        const a = (i / crankTrail.length) * (0.2 + momRatio * 0.65);
+        ctx.strokeStyle =
+          crankTrend === "GAINING"
+            ? `rgba(255, 196, 61, ${a.toFixed(3)})`
+            : crankTrend === "LOSING"
+            ? `rgba(110, 180, 224, ${a.toFixed(3)})`
+            : `rgba(46, 196, 182, ${a.toFixed(3)})`;
+        ctx.lineWidth = 3 + momRatio * 5 * (i / crankTrail.length);
+        ctx.beginPath();
+        ctx.arc(g4.x, g4.y, CRANK_RADIUS + 20, prev.angle, curr.angle, curr.angle < prev.angle);
+        ctx.stroke();
+      }
+      ctx.restore();
+    }
+
+    // Outer heavy brass flywheel momentum ring framing Gear 4
+    ctx.save();
+    ctx.strokeStyle = momRatio > 0.6 ? "#f5a623" : "#b57414";
+    ctx.lineWidth = 5;
+    ctx.beginPath();
+    ctx.arc(g4.x, g4.y, g4.radius + 14, 0, Math.PI * 2);
+    ctx.stroke();
+
+    // Sculpted counterweight crank arm rotating with Gear 4
+    ctx.translate(g4.x, g4.y);
+    ctx.rotate(g4Angle);
+    ctx.fillStyle = "#2b4a5e";
+    ctx.beginPath();
+    ctx.arc(-14, 0, 11, 0, Math.PI * 2); // brass counterweight mass opposite pin
+    ctx.fill();
+    ctx.fillStyle = "#e8a838";
+    ctx.strokeStyle = "#2b4a5e";
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.roundRect(-14, -6, CRANK_RADIUS + 20, 12, 6);
+    ctx.fill();
+    ctx.stroke();
+    ctx.restore();
 
     // Connecting rod
     ctx.save();
@@ -1854,14 +1940,47 @@
     ctx.lineTo(PUMP_X, pistonY);
     ctx.stroke();
 
-    // Brass crank pin joint
-    ctx.fillStyle = "#e8a838";
-    ctx.strokeStyle = "#2b4a5e";
-    ctx.lineWidth = 2;
+    // Coral crank handle grip pin
+    ctx.fillStyle = "#e75c54";
+    ctx.strokeStyle = "#ffffff";
+    ctx.lineWidth = 2.2;
     ctx.beginPath();
-    ctx.arc(pinX, pinY, 7, 0, Math.PI * 2);
+    ctx.arc(pinX, pinY, 8.5, 0, Math.PI * 2);
     ctx.fill();
     ctx.stroke();
+
+    // Compact Live Crank Momentum Gauge Pill mounted cleanly below Gear 4
+    const pillX = g4.x - 58;
+    const pillY = 502;
+    const trendColor =
+      crankTrend === "GAINING" ? "#19a974" : crankTrend === "LOSING" ? "#e75c54" : "#1e9be6";
+    const trendIcon = crankTrend === "GAINING" ? "▲" : crankTrend === "LOSING" ? "▼" : "●";
+    ctx.fillStyle = "rgba(255, 255, 255, 0.92)";
+    ctx.strokeStyle = trendColor;
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.roundRect(pillX, pillY, 116, 42, 10);
+    ctx.fill();
+    ctx.stroke();
+
+    ctx.fillStyle = "#4e6b7e";
+    ctx.font = "800 8.5px ui-sans-serif, system-ui, sans-serif";
+    ctx.textAlign = "left";
+    ctx.fillText("CRANK MOMENTUM", pillX + 8, pillY + 12);
+
+    ctx.fillStyle = trendColor;
+    ctx.font = "900 10px ui-monospace, Consolas, monospace";
+    ctx.fillText(`${trendIcon} ${Math.abs(crankMomentum).toFixed(1)} kg·m²/s`, pillX + 8, pillY + 25);
+
+    // Mini momentum progress bar
+    ctx.fillStyle = "rgba(23, 48, 66, 0.12)";
+    ctx.beginPath();
+    ctx.roundRect(pillX + 8, pillY + 32, 100, 5, 999);
+    ctx.fill();
+    ctx.fillStyle = trendColor;
+    ctx.beginPath();
+    ctx.roundRect(pillX + 8, pillY + 32, Math.max(4, momRatio * 100), 5, 999);
+    ctx.fill();
     ctx.restore();
 
     // Riser pipe from Pump top to Upper Tank
@@ -2954,6 +3073,10 @@
     gustPull = 0;
     manualBend = 0;
     bendVelocity = 0;
+    gearOmega = 0;
+    crankMomentum = 0;
+    crankKE = 0;
+    crankTrail.length = 0;
     upperLevel = 0.46;
     lowerLevel = 0.62;
     windMode = 0;
